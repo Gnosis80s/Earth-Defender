@@ -26,7 +26,7 @@ interface Bolt { tele: THREE.Mesh; bolt: THREE.Mesh; x: number; }
  *   must move into) and broods of larvae.
  * - Phase 2 (65-30%): adds lightning that strikes down whole columns of the
  *   corridor after a flickering warning.
- * - Phase 3 (<30%): enraged (it turns blood-red and the factory's heartbeat
+ * - Phase 3 (<30%): enraged (it floods red and the factory's heartbeat
  *   races): more rings, more bolts, and a spiral from the great eye.
  */
 export class MotherBrain extends Boss {
@@ -217,7 +217,7 @@ export class MotherBrain extends Boss {
             const larva = new Enemy(this.scene, 'bioDrone', cx - 60, cy + (k - (n - 1) / 2) * 40, 'bio_spiral');
             game.level.enemies.push(larva);
           }
-          particles?.spawnExplosion(cx - 60, cy, 0x862636, 30);
+          particles?.spawnExplosion(cx - 60, cy, 0x62c95e, 30); // launch flash as drones deploy
           SoundManager.playBloop(0.6);
         }
         if (this.stateT <= 0) this.setState('rest', 0.9);

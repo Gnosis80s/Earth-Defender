@@ -1,11 +1,12 @@
 /**
  * Stage 5 (inside the Moon): the aliens' factory of horrors.
  *
- * Two sections, flesh and metal grown together:
- *  - The throat: the Moon's rock tunnels, being eaten by wet, veined flesh
- *    with bone ribs and teeth along the walls and glowing pustules.
- *  - The factory: steel plates bolted straight into meat, pipes clamped in
- *    muscle, vats of half-grown aliens, pistons wrapped in sinew.
+ * Two sections, both still recognisably a tunnel under the Moon's surface:
+ *  - The throat: a lava tube in layered lunar basalt, braced by alien-built
+ *    metal arches, with rock stalactites along the lip and patches of dark
+ *    alien growth (glowing pods, green veins) creeping in from the cracks.
+ *  - The factory: steel plates and pipes bolted into the rock, pistons, and
+ *    vats of half-grown aliens.
  *
  * Near tiles (800x600) draw only the ceiling and floor; the corridor stays
  * clear (walls never come closer than |y| = 180, the ship is held to 154 +
@@ -16,14 +17,17 @@
  * below and floors from above.
  */
 import { hash, clamp01, fbm2p, ridged2p, bayer, RGB, hex, mix, scale, rampDither, newCanvas, put } from './PixelArt';
-import { FLESH, BONE } from './Stage3Art';
+import { BONE } from './Stage3Art';
 
 const W = 800, H = 600;
 const TAU = Math.PI * 2;
 const STEEL: RGB[] = ['#07080c', '#11141c', '#1d222d', '#2c3340', '#414a59', '#5d6778', '#838d9e', '#b4bccb'].map(hex);
-const ROCK: RGB[] = ['#050608', '#0d0f14', '#171a21', '#22262f', '#30353f', '#424853', '#575e6a'].map(hex);
 const GLOW: RGB[] = ['#0a2010', '#16501f', '#2f8a3c', '#62c95e', '#b4f59a', '#eaffdc'].map(hex);
 const BLOOD = hex('#3a0610');
+/** Alien growth on the rock: a dark violet resin, not meat. */
+const RESIN: RGB[] = ['#08060c', '#120c1a', '#1d1329', '#2a1b3a', '#3a254f', '#4d3166', '#644180', '#8458a3'].map(hex);
+/** Lunar basalt: neutral grey with a faint cool cast, so the tunnel reads as Moon rock. */
+const MOON: RGB[] = ['#09090b', '#141417', '#202024', '#2e2e33', '#3f3f45', '#55555c', '#6e6e76', '#8c8c94', '#adadb4'].map(hex);
 
 type V3 = [number, number, number];
 const norm = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -108,7 +112,7 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
       const kind = kindAt(x, Y);
       if (depth < 0) {
         const t = tooth(kind, x, -depth, floor);
-        if (t > 0) { mat[o] = 2; hgt[o] = 0.6 * t; dep[o] = 0; }
+        if (t > 0) { mat[o] = kind === 'factory' ? 4 : 3; hgt[o] = 0.6 * t; dep[o] = 0; }
         continue;
       }
       dep[o] = depth;
@@ -117,20 +121,31 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
       const lumps = fbm2p(x, Y, W, 20, 4, 511) * 0.7 + 0.3 * (0.5 + 0.5 * Math.sin(warp * 38 + x * 0.05));
       const bulge = 0.55 * Math.exp(-depth / 9);
       if (kind === 'throat') {
-        // Ribs: wide bone arches every 200px, curving as they sink into the wall.
-        const rx = (wrapX(x + depth * 0.45) % 200) - 100;
-        const ribW = 10 * (1 - depth / 120);
-        const rib = depth < 95 && Math.abs(rx) < ribW ? Math.sqrt(1 - (rx / ribW) ** 2) : 0;
-        const rock = fbm2p(x + 300, Y, W, 6, 3, 512) + depth / 95 > 1.05;
-        hgt[o] = lumps * 0.6 + bulge + rib * 0.8;
-        mat[o] = rib > 0.05 ? 2 : rock ? 3 : 1;
-        // Glowing pustules
-        const cx = Math.floor(wrapX(x) / 40), cy = Math.floor(depth / 26);
-        if (mat[o] === 1 && hash(cx, cy, floor ? 1 : 0, 513) > 0.86) {
-          const px = cx * 40 + 20 + (hash(cx, cy, 2, 514) - 0.5) * 16, py = cy * 26 + 13;
-          const r = Math.hypot(wrapX(x) - px, depth - py);
-          const R = 4 + hash(cx, cy, 3, 515) * 4;
-          if (r < R) { hgt[o] += 0.5 * Math.sqrt(1 - (r / R) ** 2); glow[o] = 0.5 + 0.5 * (1 - r / R); }
+        // Layered basalt: strata bands warped by noise, broken by fracture lines.
+        const strata = 0.5 + 0.5 * Math.sin((depth + fbm2p(x, Y, W, 4, 3, 512) * 40) * 0.22);
+        const crack = ridged2p(x, Y, W, 10, 3, 516) > 0.965;
+        // Alien-built support arches every 200px, bolted along their length.
+        const ax = (wrapX(x) % 200) - 100;
+        const arch = depth < 70 && Math.abs(ax) < 7;
+        // Alien growth creeps in only in patches, thickest near the corridor.
+        const growth = !arch && fbm2p(x, Y, W, 5, 3, 517) + clamp01(1 - depth / 45) * 0.12 > 0.66;
+        if (arch) {
+          hgt[o] = 0.85 - (Math.abs(ax) / 7) * 0.35 + ((depth % 14) < 2.5 && Math.abs(ax) < 2.5 ? 0.3 : 0);
+          mat[o] = 4;
+        } else if (growth) {
+          hgt[o] = lumps * 0.5 + bulge * 0.7;
+          mat[o] = 1;
+          // Glowing pods
+          const cx = Math.floor(wrapX(x) / 40), cy = Math.floor(depth / 26);
+          if (hash(cx, cy, floor ? 1 : 0, 513) > 0.8) {
+            const px = cx * 40 + 20 + (hash(cx, cy, 2, 514) - 0.5) * 16, py = cy * 26 + 13;
+            const r = Math.hypot(wrapX(x) - px, depth - py);
+            const R = 3 + hash(cx, cy, 3, 515) * 3;
+            if (r < R) { hgt[o] += 0.5 * Math.sqrt(1 - (r / R) ** 2); glow[o] = 0.5 + 0.5 * (1 - r / R); }
+          }
+        } else {
+          hgt[o] = 0.3 * strata + 0.35 * fbm2p(x, Y, W, 14, 3, 518) + bulge * 0.5 - (crack ? 0.3 : 0);
+          mat[o] = 3;
         }
       } else {
         const u = Math.floor(wrapX(x) / 80), v = Math.floor(depth / 34);
@@ -141,7 +156,8 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
           // Pipe along the lip, clamped by bands of muscle.
           const pr = (depth - 9.5) / 6.5;
           hgt[o] = 0.9 * Math.sqrt(Math.max(0, 1 - pr * pr));
-          mat[o] = (wrapX(x) % 60) < 9 ? 1 : 4;
+          mat[o] = 4;
+          if ((wrapX(x) % 60) < 9) hgt[o] += 0.15; // clamp bands
         } else if (plate && !seam) {
           const edge = Math.min(fx, 1 - fx, fy * 0.4, (1 - fy) * 0.4) * 10;
           hgt[o] = 0.55 + Math.min(1, edge) * 0.2;
@@ -152,8 +168,10 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
           // Green status lamps in some plates.
           if (hash(u, v, 9, 523) > 0.82 && Math.hypot(fx * 80 - 40, fy * 34 - 17) < 2.5) glow[o] = 1;
         } else {
-          hgt[o] = lumps * 0.6 + bulge * 0.4 + (seam && plate ? 0.25 : 0);
-          mat[o] = 1;
+          // Bare rock between the plates, with the odd patch of alien growth.
+          const growth = fbm2p(x, Y, W, 5, 3, 524) > 0.7;
+          hgt[o] = growth ? lumps * 0.5 + bulge * 0.4 : 0.35 * fbm2p(x, Y, W, 14, 3, 518) + bulge * 0.4 + (seam && plate ? 0.25 : 0);
+          mat[o] = growth ? 1 : 3;
         }
       }
     }
@@ -181,32 +199,30 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
       let col: RGB;
       if (m === 1) {
         const vein = ridged2p(x, Y, W, 7, 3, 531);
-        let v = (0.03 + 0.72 * Math.pow(diff, 1.4)) * ao;
-        if (vein > 0.92) v *= 0.45;
-        col = rampDither(FLESH, v, x, Y);
-        // Small wet glints on the crests only.
-        if (spec > 0.8 && ao > 0.75) col = FLESH[8];
-        else if (spec > 0.62 && ao > 0.75) col = FLESH[6];
+        // Alien growth: a dark, glossy violet resin crusted over the rock.
+        let v = (0.08 + 0.6 * Math.pow(diff, 1.3)) * ao;
+        if (vein > 0.92) v *= 0.5;
+        col = rampDither(RESIN, v, x, Y);
+        if (spec > 0.85 && ao > 0.75) col = RESIN[7];
         // Bioluminescent veins (thin, sparse)
         if (ridged2p(x, Y, W, 6, 3, 532) > 0.982 && fbm2p(x, Y, W, 3, 2, 533) > 0.55) glow[o] = Math.max(glow[o], 0.4);
       } else if (m === 2) {
         col = rampDither(BONE, (0.08 + 0.75 * Math.pow(diff, 1.2)) * ao + spec * 0.3, x, Y);
       } else if (m === 3) {
-        // Moon rock being overgrown: craggy grain, cracks, and flesh creeping across it.
+        // Lunar basalt: craggy grain and dark cracks, lit from the corridor.
         const grain = fbm2p(x, Y, W, 24, 3, 545) - 0.5;
-        let v = (0.2 + 0.55 * diff) * ao + 0.18 * grain;
-        if (ridged2p(x + 97, Y, W, 9, 3, 546) > 0.955) v *= 0.45;
-        col = rampDither(ROCK, v, x, Y);
-        const creep = ridged2p(x, Y, W, 6, 3, 547);
-        if (creep > 0.94) col = rampDither(FLESH, 0.12 + (creep - 0.94) * 4 * ao, x, Y);
+        let v = (0.14 + 0.62 * diff) * ao + 0.16 * grain;
+        if (ridged2p(x + 97, Y, W, 9, 3, 546) > 0.955) v *= 0.5;
+        col = rampDither(MOON, v, x, Y);
+        if (spec > 0.9 && ao > 0.8) col = MOON[7];
       } else {
         col = rampDither(STEEL, (0.1 + 0.7 * diff) * ao + spec * 0.45, x, Y);
         const stain = fbm2p(x, Y, W, 9, 3, 541);
-        if (stain > 0.6) col = mix(col, BLOOD, clamp01((stain - 0.6) / 0.15) * 0.55);
+        if (stain > 0.62) col = mix(col, BLOOD, clamp01((stain - 0.62) / 0.15) * 0.25); // grime
       }
       if (glow[o] > 0) col = rampDither(GLOW, 0.3 + glow[o] * 0.7, x, Y);
       // Dark lip where the wall meets the corridor.
-      if (dep[o] < 1.2 && m !== 2) col = FLESH[0];
+      if (dep[o] < 1.2 && m !== 2) col = m === 1 ? RESIN[0] : MOON[0];
       put(d, W, x, Y, col);
     }
   }
@@ -241,54 +257,48 @@ export function drawFarTile(tile: 'throat' | 'throat_to_factory' | 'factory'): H
   return canvas;
 }
 
-/** Deep cavern: dim flesh walls, hanging tendrils, egg sacs. */
+/** Deep cavern: a dim lava tube receding into the dark, with rock columns and glowing fissures. */
 function throatFar(x: number, Y: number, wy: number): RGB {
-  const dark = hex('#070205'), maroon = hex('#24070f');
   const ty = Math.abs(wy) / 300;
-  let col = mix(dark, maroon, clamp01(ty * 1.3 - 0.2));
+  let col = mix(MOON[0], MOON[2], clamp01(ty * 1.3 - 0.2));
   const wall = 150 + 45 * fbm2p(x, wy > 0 ? 20 : 80, W, 4, 3, 621);
   if (Math.abs(wy) > wall) {
+    // Far tunnel walls: layered rock, a few glowing crystal clusters.
     const lump = fbm2p(x, Y, W, 16, 3, 622);
-    col = rampDither(FLESH, 0.08 + 0.22 * lump + 0.1 * clamp01((Math.abs(wy) - wall) / 30), x >> 1, Y >> 1);
-    // Egg sacs
+    const strata = 0.5 + 0.5 * Math.sin(wy * 0.12 + lump * 6);
+    col = rampDither(MOON, 0.1 + 0.18 * lump + 0.05 * strata + 0.08 * clamp01((Math.abs(wy) - wall) / 30), x >> 1, Y >> 1);
     const cx = Math.floor(x / 50), cy = Math.floor(Math.abs(wy) / 30);
-    if (hash(cx, cy, wy > 0 ? 1 : 0, 623) > 0.8) {
+    if (hash(cx, cy, wy > 0 ? 1 : 0, 623) > 0.9) {
       const r = Math.hypot(x - (cx * 50 + 25), Math.abs(wy) - (cy * 30 + 15));
-      if (r < 9) col = r > 7.5 ? FLESH[1] : rampDither(GLOW, 0.15 + 0.35 * (1 - r / 9), x >> 1, Y >> 1);
+      if (r < 6) col = rampDither(GLOW, 0.15 + 0.4 * (1 - r / 6), x >> 1, Y >> 1);
     }
     return col;
   }
-  // Tendrils hanging between ceiling and floor.
-  for (let k = 0; k < 7; k++) {
-    const x0 = (k + 0.5) * (W / 7) + (hash(k, 0, 0, 631) - 0.5) * 60;
-    const w = 2 + hash(k, 1, 0, 632) * 5;
-    const sx = x0 + 14 * Math.sin(Y * 0.018 + k * 2.1);
+  // Rock columns where stalactites and stalagmites have met; some still have a gap.
+  for (let k = 0; k < 5; k++) {
+    const x0 = (k + 0.5) * (W / 5) + (hash(k, 0, 0, 631) - 0.5) * 80;
+    const neck = 1 - Math.pow(1 - Math.abs(wy) / wall, 2); // thick at the walls, thin in the middle
+    const w = (4 + hash(k, 1, 0, 632) * 8) * (0.45 + 0.75 * neck);
+    const sx = x0 + 6 * Math.sin(Y * 0.02 + k * 2.1);
     let dx = x - sx;
     if (dx > W / 2) dx -= W; if (dx < -W / 2) dx += W;
-    const gapY = 200 + hash(k, 2, 0, 633) * 200;
-    if (Math.abs(dx) < w && !(hash(k, 3, 0, 634) > 0.5 && Math.abs(Y - gapY) < 40)) {
+    const broken = hash(k, 3, 0, 634) > 0.45 && Math.abs(wy - (hash(k, 2, 0, 633) - 0.5) * 120) < 30 * (1 - neck * 0.5);
+    if (Math.abs(dx) < w && !broken) {
       const lit = 0.5 - dx / (2 * w);
-      return rampDither(FLESH, 0.06 + 0.22 * lit, x >> 1, Y >> 1);
+      const band = 0.04 * Math.sin(wy * 0.3 + k);
+      return rampDither(MOON, 0.05 + 0.2 * lit + band, x >> 1, Y >> 1);
     }
   }
-  // Far back wall of the cavity, so the corridor reads as a deep living space
-  // rather than empty black: a veined membrane, darker toward the middle...
+  // The back wall of the tube: faint strata and cracks, a few glowing fissures.
   const mid = 1 - clamp01(Math.abs(wy) / wall);
-  const vein = ridged2p(x, Y, W, 5, 4, 636);
-  const fineVein = ridged2p(x + 211, Y, W, 11, 3, 637);
-  if (vein > 0.955) col = rampDither(FLESH, 0.1 + (vein - 0.955) * 3.2 - mid * 0.04, x >> 1, Y >> 1);
-  else if (fineVein > 0.975) col = rampDither(FLESH, 0.06 + (fineVein - 0.975) * 2.4, x >> 1, Y >> 1);
-  else col = mix(col, FLESH[1], 0.35 * fbm2p(x, Y, W, 9, 3, 638) * (1 - mid * 0.5));
-  // ...lit from within by pockets of bioluminescence that pool along the veins.
-  const glowField = fbm2p(x, Y, W, 4, 3, 639);
-  if (glowField > 0.58) {
-    const g = clamp01((glowField - 0.58) / 0.22);
-    col = mix(col, vein > 0.9 ? GLOW[2] : GLOW[1], g * (vein > 0.9 ? 0.55 : 0.3));
+  col = mix(col, MOON[2], 0.45 * fbm2p(x, Y, W, 9, 3, 638) * (1 - mid * 0.6));
+  const crack = ridged2p(x, Y, W, 5, 4, 636);
+  if (crack > 0.972) {
+    const glowing = fbm2p(x, Y, W, 4, 3, 639) > 0.64;
+    col = glowing ? rampDither(GLOW, 0.1 + (crack - 0.972) * 6, x >> 1, Y >> 1) : MOON[0];
   }
-  // Drifting spores: mostly faint, a few brighter motes.
-  const spore = hash(x >> 1, Y >> 1, 0, 635);
-  if (spore > 0.9985) return GLOW[3];
-  if (spore > 0.995) return GLOW[1];
+  // A few drifting motes of alien spores.
+  if (hash(x >> 1, Y >> 1, 0, 635) > 0.998) return GLOW[2];
   return col;
 }
 
@@ -297,25 +307,25 @@ function factoryFar(x: number, Y: number, wy: number): RGB {
   // Back wall: dim plating.
   const u = Math.floor(x / 48), v = Math.floor(Y / 40);
   let col = rampDither(STEEL, 0.06 + 0.08 * hash(u, v, 0, 641) + ((x % 48) < 2 || (Y % 40) < 2 ? -0.05 : 0), x >> 1, Y >> 1);
-  // Ceiling/floor masses of flesh.
+  // Ceiling and floor: the tunnel's rock.
   const wall = 165 + 35 * fbm2p(x, wy > 0 ? 40 : 90, W, 5, 3, 642);
-  if (Math.abs(wy) > wall) return rampDither(FLESH, 0.06 + 0.2 * fbm2p(x, Y, W, 14, 3, 643), x >> 1, Y >> 1);
-  // Artery pipes behind everything.
+  if (Math.abs(wy) > wall) return rampDither(MOON, 0.08 + 0.2 * fbm2p(x, Y, W, 14, 3, 643), x >> 1, Y >> 1);
+  // Coolant pipes behind everything, a green pulse running along them.
   for (const py of [130, -130]) {
     const r = Math.abs(wy - py);
     if (r < 8) {
       const pulse = 0.5 + 0.5 * Math.sin((x / W) * TAU * 6);
-      let c = rampDither(FLESH, 0.18 + 0.3 * (1 - r / 8) + (r < 2 ? 0.15 : 0), x >> 1, Y >> 1);
-      if (r < 2.5 && pulse > 0.7) c = FLESH[6];
+      let c = rampDither(STEEL, 0.18 + 0.3 * (1 - r / 8) + (r < 2 ? 0.15 : 0), x >> 1, Y >> 1);
+      if (r < 2 && pulse > 0.75) c = GLOW[2];
       col = c;
     }
   }
-  // Sinew-wrapped pistons between the vats.
+  // Banded pistons between the vats.
   const px = ((x % 200) + 200) % 200;
   if (px < 10 || px > 190) {
     const dx = px < 10 ? px : px - 200;
     const band = Math.floor((Y + dx * 0.8) / 9) % 3 === 0;
-    col = band ? rampDither(FLESH, 0.3 + 0.1 * (dx / 10), x >> 1, Y >> 1) : rampDither(STEEL, 0.25 + 0.15 * (1 - Math.abs(dx) / 10), x >> 1, Y >> 1);
+    col = rampDither(STEEL, (band ? 0.12 : 0.25) + 0.15 * (1 - Math.abs(dx) / 10), x >> 1, Y >> 1);
   }
   // Incubation vats with something growing inside.
   const vx = px - 100;

@@ -663,13 +663,15 @@ export class Level {
       this.bgSolarDock2.position.x = this.bgSolarDock1.position.x + 800;
     }
 
-    // Stage 5: the factory breathes. A lub-dub heartbeat darkens and
-    // brightens the walls; it races as the Mother Brain nears death.
+    // Stage 5: steady light in the tunnel. Once the Mother Brain wakes, a
+    // lub-dub heartbeat darkens and brightens the walls, racing as it nears death.
     if (this.currentStage === 5) {
       const dread = this.boss && (this.boss as any).dread !== undefined ? (this.boss as any).dread : 0;
       this.heartT += dt * (1 / (1.15 - 0.55 * dread));
       const ph = this.heartT % 1;
-      const beat = Math.exp(-(((ph - 0.04) / 0.05) ** 2)) + 0.65 * Math.exp(-(((ph - 0.26) / 0.05) ** 2));
+      const beat = this.bossActive
+        ? Math.exp(-(((ph - 0.04) / 0.05) ** 2)) + 0.65 * Math.exp(-(((ph - 0.26) / 0.05) ** 2))
+        : 0.75;
       const near = 0.8 + 0.2 * beat, far = 0.86 + 0.14 * beat;
       this.matCavern1.color.setRGB(near, near * (0.97 - dread * 0.08), near * (0.97 - dread * 0.08));
       this.matCavern2.color.copy(this.matCavern1.color);
