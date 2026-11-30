@@ -448,6 +448,10 @@ export class Game {
       }
       const doorX = this.level.blastDoor ? this.level.blastDoor.x : this.camera.position.x + 100;
       this.player.startStage3Exit(doorX);
+    } else if (this.currentStage === 3) {
+      // Leaving lunar orbit: a small climb, nose over, and dive for the surface.
+      const p = this.player.mesh.position;
+      this.player.startStage3Exit(p.x - this.camera.position.x + 90, Math.min(p.y + 30, 230), true);
     } else {
       this.player.isHyperspaceJump = true;
       this.player.hyperspaceTimer = 0;

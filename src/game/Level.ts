@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EARTH_FROM_MOON_SIZE } from './art/Stage4Art';
 import { AssetManager } from './AssetManager';
 import { Enemy } from './entities/Enemy';
 import { Boss } from './entities/Boss';
@@ -10,7 +11,10 @@ import { MoonBody, MoonView } from './art/MoonShader';
 import { ParticleManager } from './ParticleManager';
 import { BlastDoor } from './entities/BlastDoor';
 import { Launchpad } from './entities/Launchpad';
-import { STAGE_WAVES, STAGE_SHIP_CAP, SpawnSpec, expandFormation } from './Waves';
+import {
+  STAGE_WAVES, STAGE_SHIP_CAP, STAGE_HP_SCALE, LOOP_GAP_FACTOR, LOOP_MIN_GAP_SCALE, LOOP_CAP_BONUS,
+  SpawnSpec, expandFormation,
+} from './Waves';
 
 export class Level {
   scene: THREE.Scene;
@@ -237,7 +241,7 @@ export class Level {
     };
     this.orbitGlare = mk(320, 320, 1, true);
     this.orbitGlare.position.z = -16;
-    this.orbitEarth = mk(64, 64, 1);
+    this.orbitEarth = mk(EARTH_FROM_MOON_SIZE, EARTH_FROM_MOON_SIZE, 1);
     this.orbitEarth.position.z = -17;
     const wreckGeo = new THREE.PlaneGeometry(800, 300);
     const wreckMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.75 });
@@ -313,7 +317,7 @@ export class Level {
     this.bgMoon.renderOrder = 1;
     this.scene.add(this.bgMoon);
 
-    const earthGeo = new THREE.PlaneGeometry(192, 192); // 1 texel per world unit
+    const earthGeo = new THREE.PlaneGeometry(EARTH_FROM_MOON_SIZE, EARTH_FROM_MOON_SIZE); // 1 texel per world unit
     const earthMat = new THREE.MeshBasicMaterial({ map: AssetManager.getTexture('earth'), transparent: true, depthWrite: false });
     this.bgEarth = new THREE.Mesh(earthGeo, earthMat);
     this.bgEarth.position.set(300, 125, -14);
@@ -417,12 +421,14 @@ export class Level {
     this.onAsteroidWarningUpdate(false);
     this.onMissileWarningUpdate(false);
 
+    // Stage lengths are sized so each wave script plays through once
+    // (opening, set piece, crescendo) before the boss arrives.
     if (stage === 1) {
-      this.bossDistance = 4500;
+      this.bossDistance = 7500; // sub-boss at 3200
     } else if (stage === 2) {
-      this.bossDistance = 7500;
+      this.bossDistance = 9400; // asteroid field 3000-6000
     } else if (stage === 3) {
-      this.bossDistance = 8000;
+      this.bossDistance = 8400; // minefield 3800-6200
     } else if (stage === 4) {
       this.bossDistance = 8500;
     } else {
@@ -743,7 +749,7 @@ export class Level {
     if (this.currentStage === 4) {
       // Non-repeating realistic Earth hangs majestically in the lunar sky
       this.bgEarth.position.x = camX + 240 - (camX * 0.025);
-      this.bgEarth.position.y = 125;
+      this.bgEarth.position.y = 150; // the far hills cut off the bottom of the disc
     } else if (this.currentStage === 3) {
       // In orbit: the Moon's limb fills the bottom of the screen and its
       // surface rolls past (rotation about the view axis) as we fly.
@@ -754,7 +760,7 @@ export class Level {
       this.moon.setTime(this.moonTime);
       // The sun's glare hangs in the top-right corner; Earth recedes behind us at top-left.
       this.orbitGlare.position.set(camX + 400, 300, -16);
-      this.orbitEarth.position.set(camX - 290 - camX * 0.004, 215, -17);
+      this.orbitEarth.position.set(camX - 300 - camX * 0.004, 230, -17);
       const off = (camX * 0.15) % 800;
       this.orbitWreck[0].position.x = camX - off;
       this.orbitWreck[1].position.x = camX - off + 800;
@@ -883,7 +889,7 @@ export class Level {
       this.enemySpawnDelay -= dt;
     } else {
       if (!this.bossActive && !this.bossDefeated && !(this.blastDoorActive && !this.blastDoorCleared) && this.distance < this.bossDistance) {
-        if (this.currentStage === 1 && this.distance >= 2250 && !this.subbossSpawned) {
+        if (this.currentStage === 1 && this.distance >= 3200 && !this.subbossSpawned) {
           this.subbossSpawned = true;
           const subboss = new Enemy(this.scene, 'subboss1', camX + 500, 0, 'subboss');
           this.enemies.push(subboss);
@@ -969,7 +975,11 @@ export class Level {
     const script = STAGE_WAVES[this.currentStage];
     if (!script || script.length === 0) return;
 
-    const cap = Math.round((STAGE_SHIP_CAP[this.currentStage] ?? 8) * capScale) + (this.hardcoreMode ? 4 : 0);
+    // Each time the script loops (the stage is running long), tighten it.
+    const loop = Math.floor(this.waveIndex / script.length);
+    const loopGapScale = Math.max(LOOP_MIN_GAP_SCALE, Math.pow(LOOP_GAP_FACTOR, loop));
+    const cap = Math.round((STAGE_SHIP_CAP[this.currentStage] ?? 8) * capScale)
+      + (this.hardcoreMode ? 4 : 0) + loop * LOOP_CAP_BONUS;
     let alive = this.pendingSpawns.length;
     for (const e of this.enemies) {
       if (e.active && !e.type.startsWith('asteroid') && e.type !== 'turret' && e.type !== 'solar_mine' && !e.type.startsWith('subboss')) alive++;
@@ -981,7 +991,7 @@ export class Level {
     for (const spec of expandFormation(entry)) {
       this.pendingSpawns.push({ delay: spec.delay, spec });
     }
-    this.waveTimer = entry.gap * (this.hardcoreMode ? 0.65 : 1) * gapScale;
+    this.waveTimer = entry.gap * (this.hardcoreMode ? 0.65 : 1) * gapScale * loopGapScale;
   }
 
   private updatePendingSpawns(dt: number, camX: number) {
@@ -1002,7 +1012,17 @@ export class Level {
     const e = new Enemy(this.scene, spec.type, x, spec.y, spec.pattern);
     if (spec.targetY !== undefined) e.targetY = spec.targetY;
     if (spec.dir !== undefined) e.peelDir = spec.dir;
+    this.toughen(e);
+    // A short grace before the first shot, so ships don't fire the instant they appear.
+    e.fireCooldown = 0.5 + Math.random() * 0.8;
     this.enemies.push(e);
+  }
+
+  /** Scale a regular ship's hit points to the current stage (and hardcore mode). */
+  private toughen(e: Enemy) {
+    const scale = (STAGE_HP_SCALE[this.currentStage] ?? 1) * (this.hardcoreMode ? 1.25 : 1);
+    if (scale === 1) return;
+    e.maxHp = e.hp = Math.max(1, Math.round(e.maxHp * scale));
   }
 
   spawnBoss(camX: number) {

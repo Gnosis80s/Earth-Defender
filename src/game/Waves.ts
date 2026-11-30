@@ -139,71 +139,149 @@ export function expandFormation(entry: WaveEntry): SpawnSpec[] {
 }
 
 /**
- * Hand-ordered wave scripts. Each stage starts gentle, introduces its new
- * enemy types one at a time, then mixes them. Scripts loop if a stage runs
- * long (e.g. when the player hangs back), so the last entries should flow
- * back into the first.
+ * Hand-ordered wave scripts. Each stage opens gently, introduces its new
+ * enemy types one at a time, then builds to a crescendo of mixed, overlapping
+ * formations before the boss. A `gap` of 0-1s launches the next formation
+ * alongside the current one, so two shapes arrive together.
+ *
+ * Density climbs stage by stage (roughly 80 ships/min on stage 1 up to ~110 on
+ * stage 5), and if a stage runs long the script loops with shorter gaps and a
+ * higher ship cap (see Level.runWaveDirector), so hanging back never makes it
+ * easier.
  */
 export const STAGE_WAVES: Record<number, WaveEntry[]> = {
-  // Earth City: scouts and heavies only. Teach shapes first.
+  // Earth City: scouts and heavies only. Teach the shapes, then mix them.
   1: [
-    { formation: 'snake', y: 120, gap: 3.0 },
-    { formation: 'snake', y: -120, gap: 3.5 },
-    { formation: 'vee', y: 0, gap: 4.0 },
-    { formation: 'wall', y: 0, gap: 3.5 },
-    { formation: 'peel', y: 140, gap: 3.0 },
-    { formation: 'peel', y: -140, gap: 3.5 },
-    { formation: 'heavyEscort', y: -40, gap: 4.5 },
-    { formation: 'pincer', y: 0, gap: 4.0 },
-    { formation: 'vee', y: 110, gap: 2.5 },
-    { formation: 'vee', y: -110, gap: 3.5 },
-    { formation: 'heavyEscort', y: 90, gap: 3.0 },
-    { formation: 'snake', y: 0, gap: 4.0 },
+    // Opening: one shape at a time.
+    { formation: 'snake', y: 120, gap: 4.0 },
+    { formation: 'snake', y: -120, gap: 4.0 },
+    { formation: 'vee', y: 0, gap: 4.4 },
+    { formation: 'wall', y: 0, gap: 4.0 },
+    { formation: 'peel', y: 140, gap: 3.2 },
+    { formation: 'peel', y: -140, gap: 4.0 },
+    { formation: 'heavyEscort', y: -40, gap: 5.0 },
+    { formation: 'pincer', y: 0, gap: 4.4 },
+    // After the sub-boss: shapes start to overlap.
+    { formation: 'vee', y: 110, gap: 1.0 },
+    { formation: 'vee', y: -110, gap: 3.8 },
+    { formation: 'snake', y: 0, gap: 2.8 },
+    { formation: 'wall', y: 80, gap: 3.2 },
+    { formation: 'heavyEscort', y: 90, gap: 3.8 },
+    { formation: 'snake', y: 150, gap: 1.5 },
+    { formation: 'snake', y: -150, gap: 3.8 },
+    { formation: 'pincer', y: 0, gap: 3.8 },
+    // Crescendo before the boss.
+    { formation: 'peel', y: 0, gap: 2.0 },
+    { formation: 'heavyEscort', y: -90, gap: 1.8 },
+    { formation: 'vee', y: 100, gap: 4.0 },
+    { formation: 'wall', y: -60, gap: 1.2 },
+    { formation: 'snake', y: 160, gap: 4.2 },
   ],
-  // Deep space: interceptors and snipers arrive (waves run before/after the asteroid field).
+  // Deep space: interceptors and snipers arrive. Waves run before and after the asteroid field.
   2: [
+    // Before the field.
     { formation: 'interceptorStream', y: 60, gap: 3.5 },
-    { formation: 'vee', y: -80, gap: 3.0 },
-    { formation: 'sniperPair', y: 0, gap: 4.0 },
-    { formation: 'snake', y: 150, gap: 2.5 },
-    { formation: 'snake', y: -150, gap: 3.5 },
-    { formation: 'heavyEscort', y: 0, gap: 4.0 },
-    { formation: 'interceptorStream', y: -60, gap: 3.0 },
-    { formation: 'pincer', y: 0, gap: 4.0 },
+    { formation: 'vee', y: -80, gap: 2.6 },
+    { formation: 'snake', y: 150, gap: 2.2 },
+    { formation: 'sniperPair', y: 0, gap: 3.5 },
+    { formation: 'snake', y: -150, gap: 2.4 },
+    { formation: 'heavyEscort', y: 0, gap: 3.5 },
+    { formation: 'interceptorStream', y: -60, gap: 2.9 },
+    { formation: 'pincer', y: 0, gap: 3.3 },
+    // After the field: everything at once.
+    { formation: 'vee', y: 100, gap: 0.9 },
+    { formation: 'vee', y: -100, gap: 2.9 },
+    { formation: 'sniperPair', y: 40, gap: 1.3 },
+    { formation: 'interceptorStream', y: 0, gap: 3.1 },
+    { formation: 'peel', y: 170, gap: 1.3 },
+    { formation: 'peel', y: -170, gap: 3.1 },
+    { formation: 'heavyEscort', y: 120, gap: 1.3 },
+    { formation: 'heavyEscort', y: -120, gap: 3.5 },
+    { formation: 'wall', y: 0, gap: 2.9, type: 'interceptor' },
+    { formation: 'snake', y: 0, gap: 1.1 },
+    { formation: 'sniperPair', y: 0, gap: 3.1 },
+    { formation: 'pincer', y: 0, gap: 1.3 },
+    { formation: 'interceptorStream', y: 80, gap: 3.5 },
   ],
-  // Lunar approach: denser mixes.
+  // Lunar approach: denser mixes, then ships threading the minefield.
   3: [
-    { formation: 'vee', y: 100, gap: 2.5 },
-    { formation: 'vee', y: -100, gap: 3.0 },
-    { formation: 'sniperPair', y: 0, gap: 3.0 },
-    { formation: 'interceptorStream', y: 0, gap: 3.0 },
-    { formation: 'peel', y: 160, gap: 2.0 },
-    { formation: 'peel', y: -160, gap: 3.0 },
-    { formation: 'heavyEscort', y: 100, gap: 2.5 },
-    { formation: 'heavyEscort', y: -100, gap: 4.0 },
-    { formation: 'pincer', y: 0, gap: 3.0 },
-    { formation: 'wall', y: 0, gap: 3.5, type: 'interceptor' },
+    { formation: 'vee', y: 100, gap: 2.0 },
+    { formation: 'vee', y: -100, gap: 2.6 },
+    { formation: 'sniperPair', y: 0, gap: 2.6 },
+    { formation: 'interceptorStream', y: 0, gap: 2.6 },
+    { formation: 'peel', y: 160, gap: 1.6 },
+    { formation: 'peel', y: -160, gap: 2.6 },
+    { formation: 'heavyEscort', y: 100, gap: 2.0 },
+    { formation: 'heavyEscort', y: -100, gap: 3.2 },
+    { formation: 'pincer', y: 0, gap: 2.6 },
+    { formation: 'wall', y: 0, gap: 3.0, type: 'interceptor' },
+    // Through the minefield (the director runs these at half density).
+    { formation: 'snake', y: 140, gap: 1.0, type: 'interceptor' },
+    { formation: 'snake', y: -140, gap: 2.6, type: 'interceptor' },
+    { formation: 'sniperPair', y: 60, gap: 2.4 },
+    { formation: 'vee', y: 0, gap: 2.6, type: 'interceptor' },
+    // Crescendo.
+    { formation: 'heavyEscort', y: 130, gap: 0.8 },
+    { formation: 'heavyEscort', y: -130, gap: 2.6 },
+    { formation: 'interceptorStream', y: 40, gap: 1.0 },
+    { formation: 'pincer', y: 0, gap: 2.6 },
+    { formation: 'wall', y: 60, gap: 1.0 },
+    { formation: 'sniperPair', y: -40, gap: 3.0 },
   ],
-  // Lunar surface: ground turrets carry the middle section; waves keep pressure up.
+  // Lunar surface: keep formations above the ground (about y -180). Ground turrets
+  // carry the middle section while the air waves run at half density.
   4: [
-    { formation: 'interceptorStream', y: 80, gap: 3.0 },
-    { formation: 'sniperPair', y: 60, gap: 3.5 },
-    { formation: 'vee', y: 140, gap: 3.0 },
-    { formation: 'heavyEscort', y: 60, gap: 4.0 },
-    { formation: 'peel', y: 180, gap: 3.0 },
-    { formation: 'snake', y: 120, gap: 3.0 },
+    { formation: 'interceptorStream', y: 80, gap: 2.6 },
+    { formation: 'sniperPair', y: 60, gap: 2.8 },
+    { formation: 'vee', y: 140, gap: 1.2 },
+    { formation: 'snake', y: -40, gap: 2.4 },
+    { formation: 'heavyEscort', y: 60, gap: 3.2 },
+    { formation: 'peel', y: 180, gap: 1.2 },
+    { formation: 'peel', y: 0, gap: 2.6 },
+    { formation: 'wall', y: 60, gap: 2.4, type: 'interceptor' },
+    { formation: 'snake', y: 120, gap: 1.0 },
+    { formation: 'interceptorStream', y: 20, gap: 2.6 },
+    { formation: 'heavyEscort', y: 150, gap: 1.0 },
+    { formation: 'sniperPair', y: 40, gap: 2.8 },
+    { formation: 'vee', y: 20, gap: 1.0, type: 'interceptor' },
+    { formation: 'pincer', y: 0, gap: 2.8 },
+    { formation: 'heavyEscort', y: -20, gap: 1.2 },
+    { formation: 'snake', y: 180, gap: 2.8 },
   ],
   // Moon core cavern: tight vertical space (about ±150), bio fleet.
   5: [
-    { formation: 'bioSnake', y: 60, gap: 2.5 },
-    { formation: 'bioSnake', y: -60, gap: 3.0 },
-    { formation: 'bioHunters', y: 0, gap: 3.0 },
-    { formation: 'bioBehemoth', y: 0, gap: 4.0 },
-    { formation: 'bioSnake', y: 0, gap: 2.0 },
-    { formation: 'bioHunters', y: 40, gap: 3.0 },
-    { formation: 'bioBehemoth', y: -30, gap: 3.5 },
+    { formation: 'bioSnake', y: 60, gap: 2.2 },
+    { formation: 'bioSnake', y: -60, gap: 2.4 },
+    { formation: 'bioHunters', y: 0, gap: 2.6 },
+    { formation: 'bioBehemoth', y: 0, gap: 3.2 },
+    { formation: 'bioSnake', y: 0, gap: 1.0 },
+    { formation: 'bioHunters', y: 40, gap: 2.6 },
+    { formation: 'bioBehemoth', y: -30, gap: 2.8 },
+    { formation: 'bioSnake', y: 90, gap: 0.8 },
+    { formation: 'bioSnake', y: -90, gap: 2.4 },
+    { formation: 'bioHunters', y: -40, gap: 2.2 },
+    // The factory: heavier and overlapping.
+    { formation: 'bioBehemoth', y: 60, gap: 1.0 },
+    { formation: 'bioHunters', y: -60, gap: 2.6 },
+    { formation: 'bioSnake', y: 0, gap: 0.8 },
+    { formation: 'bioHunters', y: 0, gap: 2.4 },
+    { formation: 'bioBehemoth', y: -60, gap: 1.0 },
+    { formation: 'bioSnake', y: 100, gap: 2.6 },
+    { formation: 'bioHunters', y: 50, gap: 0.8 },
+    { formation: 'bioSnake', y: -100, gap: 2.8 },
   ],
 };
 
 /** Max regular ships alive before the director waits (asteroids/turrets/sub-bosses excluded). */
-export const STAGE_SHIP_CAP: Record<number, number> = { 1: 9, 2: 8, 3: 10, 4: 7, 5: 10 };
+export const STAGE_SHIP_CAP: Record<number, number> = { 1: 10, 2: 11, 3: 12, 4: 10, 5: 12 };
+
+/**
+ * Hit points of regular ships scale with the stage, so a fully powered-up
+ * ship still has to work in the late stages. Bio types already start tougher.
+ */
+export const STAGE_HP_SCALE: Record<number, number> = { 1: 1, 2: 1.3, 3: 1.6, 4: 1.9, 5: 1.5 };
+
+/** How much each loop of a stage script tightens it (when a stage runs long). */
+export const LOOP_GAP_FACTOR = 0.85;
+export const LOOP_MIN_GAP_SCALE = 0.6;
+export const LOOP_CAP_BONUS = 2;

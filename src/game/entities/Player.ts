@@ -29,6 +29,10 @@ export class Player extends Entity {
   isStage3Exit: boolean = false;
   stage3ExitTimer: number = 0;
   targetExitX: number = 0;
+  exitHoldY: number = -50;
+  /** When set, `targetExitX` is a screen offset that travels with the scrolling camera. */
+  exitFollowCamera = false;
+  private exitPrevCamX: number | null = null;
   isStage4Entry: boolean = false;
   stage4EntryTimer: number = 0;
   targetEntryX: number = 0;
@@ -97,10 +101,18 @@ export class Player extends Entity {
     }
   }
 
-  startStage3Exit(targetX: number) {
+  /**
+   * Nose down and dive off the bottom of the screen. Used leaving lunar orbit
+   * (stage 3, `holdY` = where the ship is) and dropping through the floor
+   * blast door on the Moon's surface (stage 4, `holdY` = -50 above the door).
+   */
+  startStage3Exit(targetX: number, holdY = -50, followCamera = false) {
     this.isStage3Exit = true;
     this.stage3ExitTimer = 0;
     this.targetExitX = targetX;
+    this.exitHoldY = holdY;
+    this.exitFollowCamera = followCamera;
+    this.exitPrevCamX = null;
   }
 
   startStage4Entry(targetX: number) {
@@ -110,6 +122,9 @@ export class Player extends Entity {
     this.mesh.position.set(targetX, 320, 0);
     this.mesh.rotation.z = -Math.PI / 2;
   }
+
+  /** How far forward the ship surges while levelling off after lift-off. */
+  static readonly TAKEOFF_RUN = 320;
 
   startStage1Takeoff(targetX: number = -220) {
     this.isStage1Takeoff = true;
@@ -146,21 +161,25 @@ export class Player extends Entity {
     if (this.isStage3Exit) {
       this.stage3ExitTimer += dt;
       const t = this.stage3ExitTimer;
+      const exitX = this.exitFollowCamera ? cameraX + this.targetExitX : this.targetExitX;
+      // Carry the camera's scroll so the dive doesn't lag behind the screen.
+      if (this.exitFollowCamera && this.exitPrevCamX !== null) this.mesh.position.x += cameraX - this.exitPrevCamX;
+      this.exitPrevCamX = cameraX;
 
       if (t < 1.0) {
         // Phase 1: Smoothly reposition over floor door & rotate pitch downward (-Math.PI / 2)
         const prog = Math.min(1, t / 1.0);
         const easeProg = prog * prog * (3 - 2 * prog);
         
-        this.mesh.position.x += (this.targetExitX - this.mesh.position.x) * (0.08 + easeProg * 0.08);
-        this.mesh.position.y += (-50 - this.mesh.position.y) * (0.08 + easeProg * 0.08);
+        this.mesh.position.x += (exitX - this.mesh.position.x) * (0.08 + easeProg * 0.08);
+        this.mesh.position.y += (this.exitHoldY - this.mesh.position.y) * (0.08 + easeProg * 0.08);
 
         this.mesh.rotation.z = THREE.MathUtils.lerp(0, -Math.PI / 2, easeProg);
         if (particles) particles.spawnExhaust(this.mesh.position.x, this.mesh.position.y + 16);
       } else {
         // Phase 2: Fire thrusters & accelerate straight down into the floor blast door
         this.mesh.rotation.z = -Math.PI / 2;
-        this.mesh.position.x += (this.targetExitX - this.mesh.position.x) * 0.05;
+        this.mesh.position.x += (exitX - this.mesh.position.x) * 0.05;
         
         const speed = 350 + (t - 1.0) * 600;
         this.mesh.position.y -= speed * dt;
@@ -272,10 +291,12 @@ export class Player extends Entity {
         SoundManager.playExplosion('small', 0.5);
       }
 
-      // Camera initial focus during launchpad sequence
+      // Camera: frames the launchpad, then (phase 3) pulls ahead so the ship
+      // ends in its combat spot 250 units left of centre without ever having
+      // to fly backwards to get there.
       if (game && game.camera) {
-        const camTargetX = THREE.MathUtils.lerp(game.camera.position.x, this.mesh.position.x + 100, 0.08);
-        game.camera.position.x = camTargetX;
+        const lead = t < 2.8 ? 100 : THREE.MathUtils.lerp(100, 250, Math.min(1, (t - 2.8) / (duration - 2.8 - 0.4)));
+        game.camera.position.x = THREE.MathUtils.lerp(game.camera.position.x, this.mesh.position.x + lead, t < 2.8 ? 0.08 : 0.14);
       }
 
       if (t < 1.2) {
@@ -311,8 +332,9 @@ export class Player extends Entity {
         const prog = Math.min(1, (t - 2.8) / (duration - 2.8));
         const easeProg = prog * prog * (3 - 2 * prog);
 
-        const destX = cameraX - 250;
-        this.mesh.position.x = THREE.MathUtils.lerp(this.targetEntryX + 20, destX, easeProg);
+        // Surge forward (world x only ever increases); the camera pulls ahead above.
+        const startX = this.targetEntryX + 20;
+        this.mesh.position.x = startX + Player.TAKEOFF_RUN * easeProg;
         this.mesh.position.y = THREE.MathUtils.lerp(30, 0, easeProg);
         this.mesh.rotation.z = THREE.MathUtils.lerp(Math.PI / 6, 0, easeProg);
 
@@ -327,10 +349,14 @@ export class Player extends Entity {
           }
         }
       } else {
-        // Sequence complete - hand control back to player
+        // Sequence complete - hand control back to player. Lock the camera
+        // 250 ahead of the ship and let the level scroll on from there.
         this.isStage1Takeoff = false;
-        this.mesh.position.set(cameraX - 250, 0, 0);
+        const endX = this.targetEntryX + 20 + Player.TAKEOFF_RUN;
+        this.mesh.position.set(endX, 0, 0);
         this.mesh.rotation.z = 0;
+        if (game?.camera) game.camera.position.x = endX + 250;
+        if (game?.level) game.level.distance = endX + 250;
       }
 
       if (this.shieldMesh) {

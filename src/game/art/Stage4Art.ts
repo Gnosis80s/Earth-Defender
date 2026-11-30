@@ -25,6 +25,16 @@ import {
  * clouds, a day/night terminator with city lights, ocean sun-glint and an
  * atmospheric rim. `size` is the texture (and on-screen) size in texels.
  */
+/**
+ * Earth as seen from the Moon, to the same scale as the Moon seen from Earth
+ * in stage 1 (disc radius 44). Real apparent sizes: Earth from the Moon is
+ * about 1.9 degrees, the Moon from Earth 0.52 degrees, so Earth's disc is ~3.7x
+ * wider: radius 44 * 3.67 ~= 161. drawEarth's disc radius is size/2 - 9 (halo),
+ * so the texture (and its 1:1 world-space plane) is 2 * 161 + 18 = 340.
+ * Lunar orbit is the same distance from Earth, so stages 3 and 4 share it.
+ */
+export const EARTH_FROM_MOON_SIZE = 340;
+
 export function drawEarth(size = 192, opts: { yaw?: number; seaLevel?: number; light?: [number, number, number] } = {}): HTMLCanvasElement {
   const { canvas, ctx, img } = newCanvas(size, size);
   const d = img.data;

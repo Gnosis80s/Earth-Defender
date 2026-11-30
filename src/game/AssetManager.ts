@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { drawEarth, drawLunarFar, drawLunarNear } from './art/Stage4Art';
+import { drawEarth, drawLunarFar, drawLunarNear, EARTH_FROM_MOON_SIZE } from './art/Stage4Art';
 import {
   drawNightSky, drawNightClouds, drawNightMountains, drawCitySkylineFar, drawCitySkylineNear, drawMoonHalo, drawSearchlightBeam,
 } from './art/Stage1Art';
@@ -167,7 +167,7 @@ export class AssetManager {
     this.generators['sun_glare'] = () => this.createTextureFromCanvas(drawSunGlare());
     this.generators['orbital_wreck'] = () => this.createTextureFromCanvas(drawOrbitalWreckage());
     // Earth seen from lunar orbit, far behind us, lit by the same sun as the Moon.
-    this.generators['earth_far'] = () => this.createTextureFromCanvas(drawEarth(64, { light: [0.86, 0.32, 0.4] }));
+    this.generators['earth_far'] = () => this.createTextureFromCanvas(drawEarth(EARTH_FROM_MOON_SIZE, { light: [0.86, 0.32, 0.4] }));
     this.generators['solar_mine_armed'] = () => this.createTextureFromCanvas(drawMine(true));
     this.generators['boss4'] = () => this.generateBossTexture(4);
     this.generators['boss5'] = () => this.createTextureFromCanvas(drawMotherBrain(false));
@@ -187,7 +187,7 @@ export class AssetManager {
     this.generators['missile'] = () => this.generateMissileTexture();
     this.generators['missile_upgraded'] = () => this.generateMissileUpgradedTexture();
     this.generators['star'] = () => this.generateStar();
-    this.generators['earth'] = () => this.createTextureFromCanvas(drawEarth(192));
+    this.generators['earth'] = () => this.createTextureFromCanvas(drawEarth(EARTH_FROM_MOON_SIZE));
     this.generators['bg_lunar'] = () => this.createTextureFromCanvas(drawLunarNear());
     this.generators['bg_lunar_far'] = () => this.createTextureFromCanvas(drawLunarFar());
     this.generators['bg_solar_dock'] = () => this.generateSolarDockBackground();
