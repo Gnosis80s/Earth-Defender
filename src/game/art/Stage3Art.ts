@@ -225,66 +225,116 @@ export function drawSunGlare(): HTMLCanvasElement {
 
 /**
  * Distant orbital wreckage and alien relay pylons (800x300, tiles in x):
- * dim silhouettes with sunlit edges, set back from the playfield.
+ * a broken solar truss tumbling at an angle, a torn hab-ring segment and
+ * loose debris, all dim and set back from the playfield, with sunlit edges
+ * toward the sun (upper right) and blue photovoltaic cells so they read as
+ * hardware rather than flat grey blocks.
  */
 export function drawOrbitalWreckage(): HTMLCanvasElement {
   const W = 800, H = 300;
   const { canvas, ctx, img } = newCanvas(W, H);
   const r = rng(321);
-  const items: { x: number; y: number; kind: number; s: number }[] = [
-    { x: 200, y: 170, kind: 0, s: 1 }, { x: 620, y: 80, kind: 2, s: 1 },
-  ];
-  const dimRamp: RGB[] = ['#0a0d16', '#121827', '#1b2337', '#263049', '#33405e', '#46557a'].map(hex);
-  const lit = (i: number, j: number, v: number) => rampDither(dimRamp, v, i, j);
-  const plot = (x: number, y: number, v: number) => {
+  const dimRamp: RGB[] = ['#0a0d16', '#121827', '#1b2337', '#263049', '#33405e', '#46557a', '#6a7ba0'].map(hex);
+  const cellRamp: RGB[] = CELL.map((c) => scale(c, 0.85));
+  const goldRamp: RGB[] = GOLD.map((c) => scale(c, 0.7));
+  const set = (x: number, y: number, c: RGB) => {
     const xi = ((Math.round(x) % W) + W) % W, yi = Math.round(y);
-    if (yi >= 0 && yi < H) put(img.data, W, xi, yi, lit(xi, yi, v));
+    if (yi >= 0 && yi < H) put(img.data, W, xi, yi, c);
   };
-  for (const it of items) {
-    if (it.kind === 0) {
-      // Truss boom with solar panel pairs.
-      const L = 220;
-      for (let t = 0; t < L; t++) {
-        const x = it.x - L / 2 + t;
-        plot(x, it.y - 3, 0.75); plot(x, it.y + 3, 0.3);
-        if (t % 8 < 1) for (let k = -3; k <= 3; k++) plot(x, it.y + k, 0.5);
-        if ((t % 8) === Math.round(4 + 3 * Math.sin(t))) plot(x, it.y, 0.45);
+  /**
+   * Fill a rotated w x h rectangle centred on (cx, cy). `shade(u, v)` gets
+   * local coordinates (u along the length, v across, 0..w / 0..h) and returns
+   * a colour or null for a hole.
+   */
+  const fillRot = (cx: number, cy: number, ang: number, w: number, h: number,
+    shade: (u: number, v: number) => RGB | null) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const R = Math.ceil(Math.hypot(w, h) / 2) + 1;
+    for (let j = -R; j <= R; j++) {
+      for (let i = -R; i <= R; i++) {
+        const u = i * ca + j * sa + w / 2, v = -i * sa + j * ca + h / 2;
+        if (u < 0 || u >= w || v < 0 || v >= h) continue;
+        const c = shade(u, v);
+        if (c) set(cx + i, cy - j, c);
       }
-      for (const px of [-80, -30, 30, 80]) {
-        for (let j = -34; j <= 34; j++) {
-          if (Math.abs(j) < 6) continue;
-          for (let i = -16; i <= 16; i++) {
-            const grid = (i + 16) % 6 === 0 || (j + 34) % 6 === 0;
-            plot(it.x + px + i, it.y + j, grid ? 0.15 : 0.3 + 0.25 * clamp01((i - j * 0.4) / 30 + 0.5));
-          }
-        }
+    }
+  };
+
+  // 1. Broken solar truss, tilted and missing its far end.
+  {
+    const cx = 210, cy = 150, ang = -0.2, L = 250;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const at = (u: number) => [cx + (u - L / 2) * ca, cy - (u - L / 2) * sa] as const;
+    // Truss boom: two chords with diagonal bracing, sunlit along the top chord.
+    fillRot(cx, cy, ang, L, 9, (u, v) => {
+      if (u > L - 14 && v > 2 + (u - (L - 14)) * 0.6) return null; // snapped end
+      if (v < 1.5) return rampDither(dimRamp, 0.85, Math.round(u), Math.round(v));
+      if (v > 7.5) return rampDither(dimRamp, 0.3, Math.round(u), Math.round(v));
+      const brace = Math.abs(((u + v) % 10) - 5) < 0.8 || Math.abs(u % 10) < 0.8;
+      return brace ? rampDither(dimRamp, 0.5, Math.round(u), Math.round(v)) : null;
+    });
+    // Panel wings: blue cells in a gold frame; one wing torn away, cells knocked out.
+    const wings: [number, boolean][] = [[40, true], [95, true], [150, false], [200, true]];
+    for (const [u0, intact] of wings) {
+      for (const side of [-1, 1]) {
+        if (!intact && side === 1) continue; // torn off
+        const [px, py] = at(u0);
+        const off = side * 26;
+        const wx = px - off * sa, wy = py - off * ca;
+        const tilt = ang + (intact ? 0 : 0.35);
+        fillRot(wx, wy, tilt, 34, 40, (u, v) => {
+          const iu = Math.round(u), iv = Math.round(v);
+          if (u < 1.5 || u > 32.5 || v < 1.5 || v > 38.5) return rampDither(goldRamp, 0.35 + (v < 1.5 || u > 32.5 ? 0.4 : 0), iu, iv);
+          const cu = Math.floor((u - 1.5) / 5.2), cv = Math.floor((v - 1.5) / 6.2);
+          if ((u - 1.5) % 5.2 < 0.9 || (v - 1.5) % 6.2 < 0.9) return rampDither(dimRamp, 0.05, iu, iv);
+          if ((cu * 7 + cv * 13 + u0) % 11 === 0) return null; // missing cell
+          // Sun from the upper right: brighter toward that corner.
+          const lit = 0.3 + 0.45 * clamp01((u / 34) * 0.6 + (1 - v / 40) * 0.4);
+          return rampDither(cellRamp, lit, iu, iv);
+        });
       }
-    } else if (it.kind === 1) {
-      // Broken ring segment (a cylinder seen side-on, torn at one end).
-      for (let i = -70; i <= 70; i++) {
-        const torn = i > 40 ? Math.floor(r() * 10) : 0;
-        for (let j = -14 + torn; j <= 14 - torn; j++) {
-          const n = j / 14;
-          plot(it.x + i, it.y + j, 0.2 + 0.6 * clamp01(0.5 - n * 0.7) * (i % 18 === 0 ? 0.6 : 1));
-        }
-      }
-    } else {
-      // Alien relay pylon: a tall spindle with a faint green beacon.
-      for (let j = -60; j <= 60; j++) {
-        const w = 3 + 9 * Math.pow(1 - Math.abs(j) / 60, 2);
-        for (let i = -Math.ceil(w); i <= Math.ceil(w); i++) {
-          if (Math.abs(i) > w) continue;
-          plot(it.x + i, it.y + j, 0.15 + 0.55 * clamp01(0.5 + i / (2 * w)));
-        }
-      }
-      for (let k = 0; k < 3; k++) {
-        const yy = it.y - 20 + k * 20;
-        for (let i = -22; i <= 22; i++) plot(it.x + i, yy, 0.35 + 0.3 * (i > 0 ? 1 : 0));
-      }
-      put(img.data, W, it.x, it.y - 62, hex('#7ae07a'));
-      put(img.data, W, it.x, it.y - 63, hex('#38a44c'));
     }
   }
+
+  // 2. Torn hab-ring segment: a shaded cylinder, ribbed, ripped open at one end.
+  fillRot(470, 235, 0.12, 150, 30, (u, v) => {
+    const torn = u > 118 ? (Math.sin(u * 1.7) * 0.5 + 0.5) * (u - 118) * 0.45 : 0;
+    if (v < torn || v > 30 - torn * 0.6) return null;
+    const n = (v - 15) / 15;
+    let lit = 0.18 + 0.55 * clamp01(0.55 - n * 0.75);
+    if (Math.round(u) % 18 < 2) lit *= 0.55; // ribs
+    if (u > 40 && u < 52 && v > 9 && v < 15) return rampDither(goldRamp, 0.6, Math.round(u), Math.round(v)); // hatch
+    return rampDither(dimRamp, lit, Math.round(u), Math.round(v));
+  });
+
+  // 3. Alien relay pylon: a tall spindle with a faint green beacon.
+  {
+    const x0 = 650, y0 = 85;
+    for (let j = -60; j <= 60; j++) {
+      const w = 3 + 9 * Math.pow(1 - Math.abs(j) / 60, 2);
+      for (let i = -Math.ceil(w); i <= Math.ceil(w); i++) {
+        if (Math.abs(i) > w) continue;
+        set(x0 + i, y0 + j, rampDither(dimRamp, 0.15 + 0.55 * clamp01(0.5 + i / (2 * w)), x0 + i, y0 + j));
+      }
+    }
+    for (let k = 0; k < 3; k++) {
+      const yy = y0 - 20 + k * 20;
+      for (let i = -22; i <= 22; i++) set(x0 + i, yy, rampDither(dimRamp, 0.35 + 0.3 * (i > 0 ? 1 : 0), x0 + i, yy));
+    }
+    set(x0, y0 - 62, hex('#7ae07a'));
+    set(x0, y0 - 63, hex('#38a44c'));
+  }
+
+  // 4. Loose debris: small tumbling plates and struts scattered between.
+  for (let k = 0; k < 14; k++) {
+    const dx = r() * W, dy = 20 + r() * (H - 40);
+    const w = 4 + r() * 10, h = 2 + r() * 4, a = r() * Math.PI;
+    const blue = r() < 0.3;
+    fillRot(dx, dy, a, w, h, (u, v) => (v < 1
+      ? rampDither(dimRamp, 0.75, Math.round(u), Math.round(v))
+      : blue ? rampDither(cellRamp, 0.35, Math.round(u), Math.round(v)) : rampDither(dimRamp, 0.35, Math.round(u), Math.round(v))));
+  }
+
   ctx.putImageData(img, 0, 0);
   return canvas;
 }

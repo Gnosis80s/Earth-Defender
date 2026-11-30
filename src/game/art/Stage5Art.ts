@@ -176,7 +176,8 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
       const n = norm([-(h(x + 1, Y) - h(x - 1, Y)) * k, (h(x, Y + 1) - h(x, Y - 1)) * k, 1]);
       const diff = clamp01(dot(n, L));
       const spec = Math.pow(clamp01(dot(n, Hh)), 30);
-      const ao = 1 - clamp01((dep[o] - 4) / 90) * 0.8;
+      // Deep wall fades into shadow, but never to a flat dark band at the screen edge.
+      const ao = 1 - clamp01((dep[o] - 4) / 110) * 0.6;
       let col: RGB;
       if (m === 1) {
         const vein = ridged2p(x, Y, W, 7, 3, 531);
@@ -191,7 +192,13 @@ export function drawNearTile(tile: Stage5Tile): HTMLCanvasElement {
       } else if (m === 2) {
         col = rampDither(BONE, (0.08 + 0.75 * Math.pow(diff, 1.2)) * ao + spec * 0.3, x, Y);
       } else if (m === 3) {
-        col = rampDither(ROCK, (0.12 + 0.6 * diff) * ao, x, Y);
+        // Moon rock being overgrown: craggy grain, cracks, and flesh creeping across it.
+        const grain = fbm2p(x, Y, W, 24, 3, 545) - 0.5;
+        let v = (0.2 + 0.55 * diff) * ao + 0.18 * grain;
+        if (ridged2p(x + 97, Y, W, 9, 3, 546) > 0.955) v *= 0.45;
+        col = rampDither(ROCK, v, x, Y);
+        const creep = ridged2p(x, Y, W, 6, 3, 547);
+        if (creep > 0.94) col = rampDither(FLESH, 0.12 + (creep - 0.94) * 4 * ao, x, Y);
       } else {
         col = rampDither(STEEL, (0.1 + 0.7 * diff) * ao + spec * 0.45, x, Y);
         const stain = fbm2p(x, Y, W, 9, 3, 541);
@@ -264,8 +271,24 @@ function throatFar(x: number, Y: number, wy: number): RGB {
       return rampDither(FLESH, 0.06 + 0.22 * lit, x >> 1, Y >> 1);
     }
   }
-  // Faint drifting spores.
-  if (hash(x >> 1, Y >> 1, 0, 635) > 0.997) return GLOW[1];
+  // Far back wall of the cavity, so the corridor reads as a deep living space
+  // rather than empty black: a veined membrane, darker toward the middle...
+  const mid = 1 - clamp01(Math.abs(wy) / wall);
+  const vein = ridged2p(x, Y, W, 5, 4, 636);
+  const fineVein = ridged2p(x + 211, Y, W, 11, 3, 637);
+  if (vein > 0.955) col = rampDither(FLESH, 0.1 + (vein - 0.955) * 3.2 - mid * 0.04, x >> 1, Y >> 1);
+  else if (fineVein > 0.975) col = rampDither(FLESH, 0.06 + (fineVein - 0.975) * 2.4, x >> 1, Y >> 1);
+  else col = mix(col, FLESH[1], 0.35 * fbm2p(x, Y, W, 9, 3, 638) * (1 - mid * 0.5));
+  // ...lit from within by pockets of bioluminescence that pool along the veins.
+  const glowField = fbm2p(x, Y, W, 4, 3, 639);
+  if (glowField > 0.58) {
+    const g = clamp01((glowField - 0.58) / 0.22);
+    col = mix(col, vein > 0.9 ? GLOW[2] : GLOW[1], g * (vein > 0.9 ? 0.55 : 0.3));
+  }
+  // Drifting spores: mostly faint, a few brighter motes.
+  const spore = hash(x >> 1, Y >> 1, 0, 635);
+  if (spore > 0.9985) return GLOW[3];
+  if (spore > 0.995) return GLOW[1];
   return col;
 }
 
@@ -299,15 +322,57 @@ function factoryFar(x: number, Y: number, wy: number): RGB {
   if (Math.abs(vx) < 34 && Math.abs(wy) < 150) {
     if (Math.abs(wy) > 128) return rampDither(STEEL, 0.2 + 0.25 * (1 - Math.abs(vx) / 34), x >> 1, Y >> 1); // caps
     if (Math.abs(vx) > 31) return STEEL[3];                                                                  // rim
+    // Each of the four vats in a tile grows something different.
+    const kind = Math.floor((((x % W) + W) % W) / 200);
+    // The last vat has been partly drained: empty dark glass above the fluid line.
+    const level = kind === 3 ? 70 + 6 * Math.sin(x * 0.2) : 999;
     const fluid = 0.18 + 0.3 * (1 - Math.abs(vx) / 31) + 0.06 * Math.sin(Y * 0.15 + x * 0.05);
-    let c = rampDither(GLOW, fluid, x >> 1, Y >> 1);
-    // Embryo: a curled dark body with a big head.
+    let c = wy > level
+      ? rampDither(STEEL, 0.05 + 0.08 * (1 - Math.abs(vx) / 31), x >> 1, Y >> 1)
+      : rampDither(GLOW, fluid, x >> 1, Y >> 1);
     const ex = vx, ey = wy;
-    const body = (ex / 13) ** 2 + ((ey + 10) / 30) ** 2 < 1;
-    const head = Math.hypot(ex - 2, ey - 28) < 15;
-    const tail = Math.abs(Math.hypot(ex + 6, ey + 38) - 12) < 3 && ex < 0;
-    if (body || head || tail) c = mix(GLOW[0], hex('#04100a'), 0.6);
-    if (head && Math.hypot(ex + 4, ey - 30) < 2.5) c = hex('#b4f59a'); // a single open eye
+    const dark = mix(GLOW[0], hex('#04100a'), 0.6);
+    const eye = hex('#b4f59a');
+    let shape = false, eyeHit = false;
+    if (kind === 0) {
+      // Embryo: a curled dark body with a big head and a single open eye.
+      const head = Math.hypot(ex - 2, ey - 28) < 15;
+      shape = (ex / 13) ** 2 + ((ey + 10) / 30) ** 2 < 1 || head ||
+        (Math.abs(Math.hypot(ex + 6, ey + 38) - 12) < 3 && ex < 0);
+      eyeHit = head && Math.hypot(ex + 4, ey - 30) < 2.5;
+    } else if (kind === 1) {
+      // Floating squid-thing: domed mantle, tentacles trailing down and swaying.
+      const mantle = (ex / 15) ** 2 + ((ey - 55) / 26) ** 2 < 1;
+      let tentacle = false;
+      for (let k = -2; k <= 2; k++) {
+        const tx = k * 6 + 5 * Math.sin(ey * 0.09 + k * 1.7) * (1 - (ey + 110) / 170);
+        if (ey < 40 && ey > -110 + Math.abs(k) * 14 && Math.abs(ex - tx) < 1.8 - (40 - ey) / 150) tentacle = true;
+      }
+      shape = mantle || tentacle;
+      eyeHit = mantle && (Math.hypot(ex - 6, ey - 50) < 2 || Math.hypot(ex + 6, ey - 50) < 2);
+    } else if (kind === 2) {
+      // Hunched brute curled on the vat floor: heavy body, spined back, two eyes.
+      const body = (ex / 21) ** 2 + ((ey + 55) / 42) ** 2 < 1;
+      const head = Math.hypot(ex - 8, ey + 4) < 12;
+      const ridge = ((ey + 400) % 13) / 13;
+      const spike = ex < -15 && ex > -24 - 7 * (1 - Math.abs(ridge - 0.5) * 2) && ey > -85 && ey < -20;
+      const arm = Math.abs(ex - 14 - (ey + 40) * 0.25) < 3 && ey > -90 && ey < -40;
+      shape = body || head || spike || arm;
+      eyeHit = head && (Math.hypot(ex - 13, ey + 1) < 1.8 || Math.hypot(ex - 6, ey + 1) < 1.8);
+    } else {
+      // A cluster of three eggs, a curled foetus showing through each shell.
+      for (const [cx, cy] of [[-6, -90], [7, -60], [-4, -28]] as [number, number][]) {
+        const r = Math.hypot(ex - cx, (ey - cy) * 0.85);
+        if (r < 12) {
+          c = r > 10.5 ? GLOW[3] : rampDither(GLOW, 0.45 - r / 40, x >> 1, Y >> 1);
+          if (Math.hypot(ex - cx - 1, ey - cy) < 5.5) c = dark;
+        }
+      }
+    }
+    if (shape) c = dark;
+    if (eyeHit) c = eye;
+    // Rising bubbles in the fluid.
+    if (wy < level && Math.abs(vx) < 26 && hash(x >> 2, (Y + Math.floor(x / 3)) >> 2, kind, 651) > 0.985) c = GLOW[4];
     // Glass highlight.
     if (vx > 18 && vx < 22) c = mix(c, hex('#dcffe8'), 0.35);
     return c;

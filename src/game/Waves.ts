@@ -273,13 +273,19 @@ export const STAGE_WAVES: Record<number, WaveEntry[]> = {
 };
 
 /** Max regular ships alive before the director waits (asteroids/turrets/sub-bosses excluded). */
-export const STAGE_SHIP_CAP: Record<number, number> = { 1: 10, 2: 11, 3: 12, 4: 10, 5: 12 };
+export const STAGE_SHIP_CAP: Record<number, number> = { 1: 11, 2: 12, 3: 13, 4: 11, 5: 13 };
 
 /**
  * Hit points of regular ships scale with the stage, so a fully powered-up
  * ship still has to work in the late stages. Bio types already start tougher.
  */
-export const STAGE_HP_SCALE: Record<number, number> = { 1: 1, 2: 1.3, 3: 1.6, 4: 1.9, 5: 1.5 };
+export const STAGE_HP_SCALE: Record<number, number> = { 1: 1.1, 2: 1.45, 3: 1.75, 4: 2.05, 5: 1.65 };
+
+/**
+ * Global pacing: every scripted gap is multiplied by this. Lower = more
+ * ships per minute in every stage. The single knob for overall wave pressure.
+ */
+export const WAVE_GAP_SCALE = 0.88;
 
 /** How much each loop of a stage script tightens it (when a stage runs long). */
 export const LOOP_GAP_FACTOR = 0.85;

@@ -12,7 +12,7 @@ import { ParticleManager } from './ParticleManager';
 import { BlastDoor } from './entities/BlastDoor';
 import { Launchpad } from './entities/Launchpad';
 import {
-  STAGE_WAVES, STAGE_SHIP_CAP, STAGE_HP_SCALE, LOOP_GAP_FACTOR, LOOP_MIN_GAP_SCALE, LOOP_CAP_BONUS,
+  STAGE_WAVES, STAGE_SHIP_CAP, STAGE_HP_SCALE, WAVE_GAP_SCALE, LOOP_GAP_FACTOR, LOOP_MIN_GAP_SCALE, LOOP_CAP_BONUS,
   SpawnSpec, expandFormation,
 } from './Waves';
 
@@ -747,9 +747,11 @@ export class Level {
 
     // Moon & Earth Parallax
     if (this.currentStage === 4) {
-      // Non-repeating realistic Earth hangs majestically in the lunar sky
-      this.bgEarth.position.x = camX + 240 - (camX * 0.025);
-      this.bgEarth.position.y = 150; // the far hills cut off the bottom of the disc
+      // Earth is effectively at infinity and hangs fixed in the lunar sky, so it
+      // stays put on screen: right of the HUD's hi-score and clear of the boss
+      // bar, with the far hills cutting off the bottom of the disc.
+      this.bgEarth.position.x = camX + 300;
+      this.bgEarth.position.y = 55;
     } else if (this.currentStage === 3) {
       // In orbit: the Moon's limb fills the bottom of the screen and its
       // surface rolls past (rotation about the view axis) as we fly.
@@ -760,13 +762,15 @@ export class Level {
       this.moon.setTime(this.moonTime);
       // The sun's glare hangs in the top-right corner; Earth recedes behind us at top-left.
       this.orbitGlare.position.set(camX + 400, 300, -16);
-      this.orbitEarth.position.set(camX - 300 - camX * 0.004, 230, -17);
+      // Left half off screen and low enough to stay clear of the score readout.
+      this.orbitEarth.position.set(camX - 400 - camX * 0.004, 100, -17);
       const off = (camX * 0.15) % 800;
       this.orbitWreck[0].position.x = camX - off;
       this.orbitWreck[1].position.x = camX - off + 800;
     } else if (this.currentStage === 2) {
       this.bgMoon.position.x = camX + 250 - (camX * 0.03); // Closer now: twice the size it was over the city
-      this.bgMoon.position.y = 165;
+      // Low enough that its drift (left, over the stage) ends below the boss bar.
+      this.bgMoon.position.y = 125;
       for (const layer of this.beltLayers) {
         const off = (camX * layer.parallax) % 800;
         layer.meshes[0].position.x = camX - off;
@@ -991,7 +995,7 @@ export class Level {
     for (const spec of expandFormation(entry)) {
       this.pendingSpawns.push({ delay: spec.delay, spec });
     }
-    this.waveTimer = entry.gap * (this.hardcoreMode ? 0.65 : 1) * gapScale * loopGapScale;
+    this.waveTimer = entry.gap * (this.hardcoreMode ? 0.65 : 1) * gapScale * loopGapScale * WAVE_GAP_SCALE;
   }
 
   private updatePendingSpawns(dt: number, camX: number) {
