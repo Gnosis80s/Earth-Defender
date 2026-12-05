@@ -5,6 +5,7 @@ import { BulletManager } from '../BulletManager';
 import { ParticleManager } from '../ParticleManager';
 import { SoundManager } from '../SoundManager';
 import { ROCK_FRAMES, RockKind, rockVariantCount } from '../art/Stage2Art';
+import { Difficulty } from '../Difficulty';
 
 export class Enemy extends Entity {
   type: string;
@@ -424,7 +425,7 @@ export class Enemy extends Entity {
     }
 
     // Firing
-    if (this.fireCooldown > 0) this.fireCooldown -= dt;
+    if (this.fireCooldown > 0) this.fireCooldown -= dt * Difficulty.current.fireRate;
     if (this.fireCooldown <= 0 && bullets && this.mesh.position.x < cameraX + 400 && this.mesh.position.x > cameraX - 400 && !this.type.startsWith('asteroid') && this.type !== 'solar_mine') {
       SoundManager.playEnemyFire(0.9 + Math.random() * 0.2);
       if (this.type === 'bioDrone') {

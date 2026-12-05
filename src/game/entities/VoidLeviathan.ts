@@ -105,7 +105,7 @@ export class VoidLeviathan extends Boss {
 
   weakSpotScale(pos: THREE.Vector3): number {
     const h = this.mesh.position;
-    return (pos.x - h.x) ** 2 + (pos.y - h.y) ** 2 <= 28 * 28 ? 1 : 0.3;
+    return (pos.x - h.x) ** 2 + (pos.y - h.y) ** 2 <= 28 * 28 ? 1 : 0.5;
   }
 
   setFlash(amount: number) {

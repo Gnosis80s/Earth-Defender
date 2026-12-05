@@ -8,6 +8,18 @@ import { StoryModal } from './components/StoryModal';
 import { TitleMenu } from './components/TitleMenu';
 import { ReadyCard, BossBar, StageClearCard, WarningBanner } from './components/InGameOverlays';
 import { Frame, PxButton, PixelWord } from './components/ui/Pixel';
+import { DebugOverlay, RunSummary } from './components/PlaytestPanels';
+import { DIFFICULTIES, DifficultyId } from './game/Difficulty';
+import { Telemetry, RunRecord } from './game/Telemetry';
+
+const DIFFICULTY_KEY = 'earth_defender_difficulty';
+function loadDifficulty(): DifficultyId {
+  try {
+    const v = localStorage.getItem(DIFFICULTY_KEY);
+    if (v === 'easy' || v === 'normal' || v === 'hard') return v;
+  } catch { /* storage blocked */ }
+  return 'normal';
+}
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -42,6 +54,29 @@ export default function App() {
   const [selectedShip, setSelectedShip] = useState('player');
   const [selectedLaser, setSelectedLaser] = useState('bulletPlayer');
   const [hardcoreMode, setHardcoreMode] = useState(false);
+  const [difficulty, setDifficulty] = useState<DifficultyId>(loadDifficulty);
+
+  // Play-test tooling
+  const [showDebug, setShowDebug] = useState(false);
+  const [lastRun, setLastRun] = useState<RunRecord | null>(null);
+  const [checkpointAvailable, setCheckpointAvailable] = useState(false);
+  const [checkpointNotice, setCheckpointNotice] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem(DIFFICULTY_KEY, difficulty); } catch { /* storage blocked */ }
+  }, [difficulty]);
+
+  // F3 or ` toggles the play-test overlay.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'F3' || e.code === 'Backquote') {
+        e.preventDefault();
+        setShowDebug((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Achievements and Story modals
   const [toasts, setToasts] = useState<Achievement[]>([]);
@@ -222,7 +257,10 @@ export default function App() {
     setGameState('menu');
   };
 
-  const startGame = (stageParam?: number | React.SyntheticEvent) => {
+  const startGame = (
+    stageParam?: number | React.SyntheticEvent,
+    opts: { fromCheckpoint?: boolean; continued?: boolean } = {},
+  ) => {
     SoundManager.init();
     SoundManager.playBloop();
 
@@ -234,7 +272,8 @@ export default function App() {
     currentScoreVal.current = 0;
     currentHighScoreVal.current = Math.max(currentHighScoreVal.current, highScore);
     if (scoreTextRef.current) scoreTextRef.current.textContent = '0'.padStart(9, '0');
-    setLives(hardcoreMode ? 1 : 3);
+    setLives(hardcoreMode ? 1 : DIFFICULTIES[difficulty].lives);
+    setCheckpointNotice(false);
     setStage(startStageNum);
     setClearedStageNotice(null);
     setBossData(null);
@@ -297,13 +336,23 @@ export default function App() {
         setClearedStageNotice(cleared);
         setTimeout(() => setClearedStageNotice(null), 2400);
       };
+      gameRef.current.onCheckpoint = () => {
+        setCheckpointNotice(true);
+        setTimeout(() => setCheckpointNotice(false), 2200);
+      };
       gameRef.current.onGameOver = (victory) => {
+        setLastRun(Telemetry.history[Telemetry.history.length - 1] ?? null);
+        setCheckpointAvailable(!!gameRef.current?.checkpointReached);
         setScore(currentScoreVal.current);
         setHighScore(AchievementManager.stats.highestScore);
         setGameState(victory ? 'victory' : 'gameover');
       };
       
-      gameRef.current.reset(hardcoreMode, selectedShip, selectedLaser, startStageNum);
+      gameRef.current.reset(hardcoreMode, selectedShip, selectedLaser, startStageNum, {
+        difficulty,
+        fromCheckpoint: opts.fromCheckpoint,
+        continued: opts.continued,
+      });
     }
   };
 
@@ -407,6 +456,16 @@ export default function App() {
             <WarningBanner tone="red" title="MISSILE DEFENCE" sub="SURFACE LAUNCHERS DETECTED - EVADE" />
           )}
 
+          {gameState === 'playing' && checkpointNotice && (
+            <div className="absolute top-[5.5em] inset-x-0 z-30 flex justify-center pointer-events-none font-pixel">
+              <div className="px-drop bg-[#04121c]/85 border-y-2 border-emerald-400/80 px-[1.4em] py-[0.5em] text-[0.7em] text-emerald-300 tracking-[0.2em]">
+                CHECKPOINT
+              </div>
+            </div>
+          )}
+
+          {gameState === 'playing' && showDebug && <DebugOverlay game={gameRef.current} />}
+
           {/* Stage clear card */}
           {clearedStageNotice && <StageClearCard stage={clearedStageNotice} bonus={clearedStageNotice * 5000} />}
           </div>
@@ -419,6 +478,8 @@ export default function App() {
               selectedShip={selectedShip}
               selectedLaser={selectedLaser}
               hardcoreMode={hardcoreMode}
+              difficulty={difficulty}
+              onSelectDifficulty={(d) => { SoundManager.init(); SoundManager.playBloop(); setDifficulty(d); }}
               onSelectShip={(id) => { SoundManager.init(); SoundManager.playBloop(); setSelectedShip(id); }}
               onSelectLaser={(id) => { SoundManager.init(); SoundManager.playBloop(); setSelectedLaser(id); }}
               onToggleHardcore={() => { SoundManager.init(); SoundManager.playBloop(); setHardcoreMode(!hardcoreMode); }}
@@ -436,8 +497,16 @@ export default function App() {
                   <div className="flex justify-between"><span className="text-slate-400">SCORE</span><span className="text-white">{score.toString().padStart(9, '0')}</span></div>
                   <div className="flex justify-between"><span className="text-amber-400">HI-SCORE</span><span className="text-amber-200">{highScore.toString().padStart(9, '0')}</span></div>
                 </div>
+                <RunSummary run={lastRun} />
                 <div className="w-full grid grid-cols-2 gap-3">
-                  <PxButton tone="red" onClick={() => startGame(stage)} className="py-3 text-[9px] text-red-100">CONTINUE</PxButton>
+                  <PxButton
+                    tone="red"
+                    onClick={() => startGame(stage, { fromCheckpoint: checkpointAvailable, continued: true })}
+                    className="py-3 text-[9px] text-red-100 flex flex-col items-center gap-1"
+                  >
+                    <span>CONTINUE</span>
+                    <span className="text-[6px] text-red-300/80">{checkpointAvailable ? 'FROM CHECKPOINT' : 'FROM STAGE START'}</span>
+                  </PxButton>
                   <PxButton onClick={() => { SoundManager.playBloop(); setGameState('menu'); }} className="py-3 text-[9px] text-slate-200">TITLE</PxButton>
                 </div>
               </Frame>
@@ -466,6 +535,7 @@ export default function App() {
                   <div className="flex justify-between"><span className="text-slate-400">SCORE</span><span className="text-amber-200">{score.toString().padStart(9, '0')}</span></div>
                   <div className="flex justify-between"><span className="text-amber-400">HI-SCORE</span><span className="text-amber-200">{highScore.toString().padStart(9, '0')}</span></div>
                 </div>
+                <RunSummary run={lastRun} />
                 <div className="w-full grid grid-cols-2 gap-3">
                   <PxButton tone="amber" onClick={() => startGame(1)} className="py-3 text-[9px] text-amber-100">PLAY AGAIN</PxButton>
                   <PxButton onClick={() => { SoundManager.playBloop(); setGameState('menu'); }} className="py-3 text-[9px] text-slate-200">TITLE</PxButton>

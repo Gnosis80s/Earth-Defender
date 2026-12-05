@@ -282,6 +282,13 @@ export const STAGE_SHIP_CAP: Record<number, number> = { 1: 11, 2: 12, 3: 13, 4: 
 export const STAGE_HP_SCALE: Record<number, number> = { 1: 1.1, 2: 1.45, 3: 1.75, 4: 2.05, 5: 1.65 };
 
 /**
+ * Boss (and boss turret) hit points per stage. Tuned by timing fights with a
+ * perfect-aim bot: with the kit a player typically has by then, a fight
+ * should take the bot ~35-55 s, about 60-100 s for a person who also dodges.
+ */
+export const BOSS_HP_SCALE: Record<number, number> = { 1: 1.2, 2: 0.7, 3: 0.9, 4: 0.5, 5: 0.55 };
+
+/**
  * Global pacing: every scripted gap is multiplied by this. Lower = more
  * ships per minute in every stage. The single knob for overall wave pressure.
  */

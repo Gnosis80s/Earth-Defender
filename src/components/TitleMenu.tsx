@@ -10,6 +10,7 @@ import { Powerup, PowerupType } from '../game/entities/Powerup';
 import { drawEarth } from '../game/art/Stage4Art';
 import { STAGES, stageNo } from '../game/stages';
 import { hash, bayer } from '../game/art/PixelArt';
+import { DIFFICULTIES, DifficultyId } from '../game/Difficulty';
 
 export interface Unlocks {
   stealth: boolean; dreadnought: boolean; goldenShip: boolean;
@@ -22,6 +23,8 @@ interface Props {
   selectedShip: string;
   selectedLaser: string;
   hardcoreMode: boolean;
+  difficulty: DifficultyId;
+  onSelectDifficulty: (d: DifficultyId) => void;
   onSelectShip: (id: string) => void;
   onSelectLaser: (id: string) => void;
   onToggleHardcore: () => void;
@@ -222,6 +225,26 @@ export function TitleMenu(p: Props) {
                         ? <img src={sprites.beam[b.id]!} alt="" className="px-img h-5" />
                         : <span className="h-5 flex items-center text-slate-600 text-[8px]">??</span>}
                       <span className={`text-[6px] ${isLocked ? 'text-slate-600' : 'text-slate-200'}`}>{isLocked ? 'LOCKED' : b.name}</span>
+                    </PxButton>
+                  );
+                })}
+              </div>
+
+              <div className="text-[9px] text-cyan-400 mt-4 mb-2 px-1">DIFFICULTY</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(DIFFICULTIES) as DifficultyId[]).map((id) => {
+                  const d = DIFFICULTIES[id];
+                  const on = p.difficulty === id;
+                  return (
+                    <PxButton
+                      key={id}
+                      selected={on}
+                      tone={id === 'hard' && on ? 'red' : 'default'}
+                      onClick={() => p.onSelectDifficulty(id)}
+                      className="py-2 flex flex-col items-center gap-1"
+                    >
+                      <span className={`text-[8px] ${on ? 'text-white' : 'text-slate-300'}`}>{d.label}</span>
+                      <span className="text-[6px] leading-snug text-cyan-300/70">{d.blurb}</span>
                     </PxButton>
                   );
                 })}

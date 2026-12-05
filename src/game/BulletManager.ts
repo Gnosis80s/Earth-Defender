@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Pool } from './Pool';
 import { AssetManager } from './AssetManager';
+import { Difficulty } from './Difficulty';
 
 export interface Bullet {
   mesh: THREE.Mesh;
@@ -113,6 +114,11 @@ export class BulletManager {
     isTurretMissile: boolean = false,
     homingFactor: number = 0
   ) {
+    if (!isPlayer) {
+      const k = Difficulty.current.bulletSpeed;
+      vx *= k;
+      vy *= k;
+    }
     const b = this.pool.get();
     b.mesh.position.set(x, y, 0);
     b.vx = vx;

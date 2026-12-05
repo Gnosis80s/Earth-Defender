@@ -11,8 +11,9 @@ import { MoonBody, MoonView } from './art/MoonShader';
 import { ParticleManager } from './ParticleManager';
 import { BlastDoor } from './entities/BlastDoor';
 import { Launchpad } from './entities/Launchpad';
+import { Difficulty } from './Difficulty';
 import {
-  STAGE_WAVES, STAGE_SHIP_CAP, STAGE_HP_SCALE, WAVE_GAP_SCALE, LOOP_GAP_FACTOR, LOOP_MIN_GAP_SCALE, LOOP_CAP_BONUS,
+  STAGE_WAVES, STAGE_SHIP_CAP, STAGE_HP_SCALE, BOSS_HP_SCALE, WAVE_GAP_SCALE, LOOP_GAP_FACTOR, LOOP_MIN_GAP_SCALE, LOOP_CAP_BONUS,
   SpawnSpec, expandFormation,
 } from './Waves';
 
@@ -970,6 +971,50 @@ export class Level {
   }
 
   /**
+   * Mid-stage checkpoint: CONTINUE after a game over resumes here once it has
+   * been passed. Each sits just before the stage's set piece, so the restart
+   * replays the warning and lands you at the interesting part.
+   */
+  static readonly CHECKPOINTS: Record<number, number> = {
+    1: 3000, // before the sub-boss
+    2: 2800, // asteroid-field warning
+    3: 3400, // minefield warning
+    4: 3800, // missile-defence warning
+    5: 4200, // before the gatekeeper door
+  };
+
+  /** Formations launched so far this stage (for the debug overlay). */
+  get wavesLaunched(): number {
+    return this.waveIndex;
+  }
+
+  checkpointDistance(): number {
+    return Level.CHECKPOINTS[this.currentStage] ?? Infinity;
+  }
+
+  /** After setStage(): skip ahead to the checkpoint, with the wave script caught up to match. */
+  jumpToCheckpoint() {
+    const d = this.checkpointDistance();
+    if (!isFinite(d)) return;
+    this.distance = d;
+    this.camera.position.x = d;
+    const script = STAGE_WAVES[this.currentStage];
+    if (script && script.length) {
+      this.waveIndex = Math.floor(script.length * Math.min(1, d / this.bossDistance));
+    }
+    this.enemySpawnDelay = 2.5;
+    // The stage 1 launchpad and stage 5 entrance door are behind us now.
+    if (this.launchpad) {
+      this.launchpad.destroy(this.scene);
+      this.launchpad = null;
+    }
+    if (this.blastDoor && this.currentStage === 5) {
+      this.blastDoor.destroy(this.scene);
+      this.blastDoor = null;
+    }
+  }
+
+  /**
    * Launch the next scripted formation when its gap has elapsed and there's
    * room under the ship cap. `capScale`/`gapScale` thin the waves out during
    * sections where something else (e.g. ground turrets) provides the threat.
@@ -984,8 +1029,8 @@ export class Level {
     // Each time the script loops (the stage is running long), tighten it.
     const loop = Math.floor(this.waveIndex / script.length);
     const loopGapScale = Math.max(LOOP_MIN_GAP_SCALE, Math.pow(LOOP_GAP_FACTOR, loop));
-    const cap = Math.round((STAGE_SHIP_CAP[this.currentStage] ?? 8) * capScale)
-      + (this.hardcoreMode ? 4 : 0) + loop * LOOP_CAP_BONUS;
+    const cap = Math.max(3, Math.round((STAGE_SHIP_CAP[this.currentStage] ?? 8) * capScale)
+      + Difficulty.current.capBonus + (this.hardcoreMode ? 4 : 0) + loop * LOOP_CAP_BONUS);
     let alive = this.pendingSpawns.length;
     for (const e of this.enemies) {
       if (e.active && !e.type.startsWith('asteroid') && e.type !== 'turret' && e.type !== 'solar_mine' && !e.type.startsWith('subboss')) alive++;
@@ -997,7 +1042,8 @@ export class Level {
     for (const spec of expandFormation(entry)) {
       this.pendingSpawns.push({ delay: spec.delay, spec });
     }
-    this.waveTimer = entry.gap * (this.hardcoreMode ? 0.65 : 1) * gapScale * loopGapScale * WAVE_GAP_SCALE;
+    this.waveTimer = entry.gap * (this.hardcoreMode ? 0.65 : 1) * Difficulty.current.waveGap
+      * gapScale * loopGapScale * WAVE_GAP_SCALE;
   }
 
   private updatePendingSpawns(dt: number, camX: number) {
@@ -1026,17 +1072,24 @@ export class Level {
 
   /** Scale a regular ship's hit points to the current stage (and hardcore mode). */
   private toughen(e: Enemy) {
-    const scale = (STAGE_HP_SCALE[this.currentStage] ?? 1) * (this.hardcoreMode ? 1.25 : 1);
+    const scale = (STAGE_HP_SCALE[this.currentStage] ?? 1) * Difficulty.current.enemyHp * (this.hardcoreMode ? 1.25 : 1);
     if (scale === 1) return;
     e.maxHp = e.hp = Math.max(1, Math.round(e.maxHp * scale));
   }
 
   spawnBoss(camX: number) {
-    this.boss = this.currentStage === 2 ? new AsteroidFortress(this.scene, camX + 520, 0)
+    const boss = this.currentStage === 2 ? new AsteroidFortress(this.scene, camX + 520, 0)
       : this.currentStage === 3 ? new SolarDock(this.scene, camX + 520, 0)
       : this.currentStage === 4 ? new VoidLeviathan(this.scene, camX + 300, 0)
       : this.currentStage === 5 ? new MotherBrain(this.scene, camX + 520, 0)
       : new Boss(this.scene, camX + 500, 0, this.currentStage);
+    // Difficulty (and hardcore) scale the core and every turret alike.
+    const k = (BOSS_HP_SCALE[this.currentStage] ?? 1) * Difficulty.current.bossHp * (this.hardcoreMode ? 1.15 : 1);
+    if (k !== 1) {
+      boss.maxHp = boss.hp = Math.round(boss.maxHp * k);
+      for (const t of boss.turrets) t.maxHp = t.hp = Math.max(1, Math.round(t.maxHp * k));
+    }
+    this.boss = boss;
   }
 }
 

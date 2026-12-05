@@ -12,6 +12,8 @@ import { Missile } from './entities/Missile';
 import { AchievementManager } from './AchievementManager';
 import { SoundManager } from './SoundManager';
 import { Scheduler } from './Scheduler';
+import { Difficulty, DifficultyId } from './Difficulty';
+import { Telemetry, DeathCause } from './Telemetry';
 
 /** Visual parameters for a projectile hitting a boss turret or hull. */
 interface BossImpactFx {
@@ -64,6 +66,13 @@ export class Game {
   victory = false;
   weaponUpgradeCooldown = 0;
   isReadyPhase = false;
+  /** Counts down to the next catch-up weapon drop during a boss fight. */
+  private bossAidTimer = 0;
+  static readonly BOSS_AID_INTERVAL = 25;
+  difficulty: DifficultyId = 'normal';
+  hardcore = false;
+  /** The current stage's mid-point checkpoint has been passed (CONTINUE resumes there). */
+  checkpointReached = false;
 
   /** True while the pause menu is up (sim, timers and audio frozen). */
   paused = false;
@@ -92,9 +101,17 @@ export class Game {
   onGameOver: (victory: boolean) => void = () => {};
   onReadyChange: (showing: boolean) => void = () => {};
   onPauseChange: (paused: boolean) => void = () => {};
+  onCheckpoint: () => void = () => {};
 
-  reset(hardcoreMode = false, shipType = 'player', laserColor = 'bulletPlayer', startStage = 1) {
+  reset(
+    hardcoreMode = false, shipType = 'player', laserColor = 'bulletPlayer', startStage = 1,
+    opts: { difficulty?: DifficultyId; fromCheckpoint?: boolean; continued?: boolean } = {},
+  ) {
     InputManager.reset();
+    this.difficulty = opts.difficulty ?? 'normal';
+    this.hardcore = hardcoreMode;
+    Difficulty.set(this.difficulty);
+    const fromCheckpoint = !!opts.fromCheckpoint;
     // Kill anything queued by a previous run (stage transitions, death sequence...).
     this.scheduler.clear();
     this.clock.getDelta();
@@ -109,7 +126,7 @@ export class Game {
     this.setPaused(false);
 
     this.score = 0;
-    this.lives = hardcoreMode ? 1 : 3;
+    this.lives = hardcoreMode ? 1 : Difficulty.current.lives;
     this.currentStage = startStage;
     this.gameOver = false;
     this.victory = false;
@@ -152,16 +169,20 @@ export class Game {
     }
 
     this.level.setStage(startStage);
+    if (fromCheckpoint) this.level.jumpToCheckpoint();
+    this.checkpointReached = fromCheckpoint;
     AchievementManager.resetStageHits();
-    this.camera.position.x = 0;
-    this.prevCameraX = 0;
+    this.camera.position.x = this.level.distance;
+    this.prevCameraX = this.camera.position.x;
 
     this.player.resetState();
     this.player.setShipStyle(shipType, laserColor);
     this.player.addShield();
     this.player.active = true;
     this.player.mesh.visible = true;
-    if (startStage === 5) {
+    if (fromCheckpoint) {
+      this.player.mesh.position.set(this.camera.position.x - 250, 0, 0);
+    } else if (startStage === 5) {
       this.player.startStage4Entry(-180);
     } else if (startStage === 1) {
       this.player.startStage1Takeoff(-220);
@@ -179,10 +200,16 @@ export class Game {
     this.startReadyPhase();
     this.onBossHpUpdate(null);
     this.player.invulnTimer = 2.0;
+
+    Telemetry.startRun(this.simTime, {
+      difficulty: this.difficulty, hardcore: hardcoreMode, startStage, continued: !!opts.continued,
+    });
+    Telemetry.startStage(this.simTime, startStage, fromCheckpoint);
   }
 
   /** Quit to menu: stop simulating and drop any pending events. */
   stop() {
+    Telemetry.endRun(this.simTime, 'quit', this.score);
     this.scheduler.clear();
     this.setPaused(false);
     this.stopped = true;
@@ -358,6 +385,7 @@ export class Game {
     }
 
     this.level.update(activeDt, this.particles, this.player);
+    this.trackProgress();
     this.player.update(activeDt, time, this.camera.position.x, this.bullets, this.particles, this);
     this.bullets.update(activeDt, this.camera.position.x, this.player.mesh.position);
 
@@ -407,6 +435,7 @@ export class Game {
   private updateBoss(activeDt: number, time: number) {
     const boss = this.level.boss;
     if (boss && boss.active) {
+      this.updateBossAid(activeDt, boss);
       boss.update(activeDt, time, this.camera.position.x, this.bullets, this.particles, this, this.player.mesh.position);
 
       // Clear enemy bullets when boss is exploding so player can safely watch
@@ -431,8 +460,38 @@ export class Game {
     }
   }
 
+  /**
+   * Catch-up drops: a player who reaches a boss under-armed (say, after a
+   * death just before it) gets a weapon power-up floated in every so often,
+   * so the fight can't stall into minutes of chip damage.
+   */
+  private updateBossAid(dt: number, boss: Boss) {
+    if (boss.isExploding || !this.player.active || this.player.weaponLevel >= 3) {
+      this.bossAidTimer = Game.BOSS_AID_INTERVAL * 0.6;
+      return;
+    }
+    this.bossAidTimer -= dt;
+    if (this.bossAidTimer > 0) return;
+    this.bossAidTimer = Game.BOSS_AID_INTERVAL;
+    const y = (Math.random() - 0.5) * 300;
+    this.powerups.push(new Powerup(this.scene, 'P', this.camera.position.x + 120, y));
+  }
+
+  /** Checkpoint and boss-spawn bookkeeping, once per step. */
+  private trackProgress() {
+    const level = this.level;
+    if (level.bossActive) Telemetry.bossSpawned(this.simTime, this.player.weaponLevel);
+    else this.bossAidTimer = Game.BOSS_AID_INTERVAL * 0.6; // first aid ~15 s into a fight
+    if (!this.checkpointReached && this.player.active && level.distance >= level.checkpointDistance()) {
+      this.checkpointReached = true;
+      this.onCheckpoint();
+    }
+  }
+
   /** Boss finished its full explosion sequence: score, exit animation, next stage. */
   private onBossDefeated(boss: Boss) {
+    Telemetry.bossDefeated(this.simTime);
+    Telemetry.stageCleared(this.simTime);
     this.level.bossActive = false;
     this.level.bossDefeated = true;
     this.lastBossHp = -1;
@@ -467,6 +526,7 @@ export class Game {
       this.scheduler.after(2.5, () => {
         this.addScore(20000);
         this.victory = true;
+        Telemetry.endRun(this.simTime, 'victory', this.score);
         this.onGameOver(true);
       });
     }
@@ -475,6 +535,8 @@ export class Game {
   private advanceStage() {
     this.currentStage++;
     this.level.setStage(this.currentStage);
+    this.checkpointReached = false;
+    Telemetry.startStage(this.simTime, this.currentStage, false);
     AchievementManager.resetStageHits();
     this.onStageUpdate(this.currentStage);
     this.level.boss = null;
@@ -638,7 +700,7 @@ export class Game {
       return;
     }
 
-    const dropChance = isHeavy ? 0.35 : 0.12;
+    const dropChance = (isHeavy ? 0.35 : 0.12) * Difficulty.current.dropRate;
     if (Math.random() < dropChance) {
       const candidates: PowerupType[] = [];
 
@@ -887,7 +949,7 @@ export class Game {
       } else if (this.player.active && this.player.invulnTimer <= 0) {
         // Enemy bullet vs Player
         if (this.circleIntersect(pos, 4, this.player.mesh.position, 8)) {
-          this.takePlayerDamage();
+          this.takePlayerDamage('bullet');
           this.deactivateBullet(b);
         }
       }
@@ -908,7 +970,7 @@ export class Game {
       for (const e of this.level.enemies) {
         if (!e.active) continue;
         if (this.circleIntersect(this.player.mesh.position, 12, e.mesh.position, e.radius)) {
-          this.takePlayerDamage();
+          this.takePlayerDamage('collision');
           if (!e.isExploding) {
             this.particles.spawnExplosion(e.mesh.position.x, e.mesh.position.y, 0xff4400, 20);
             this.damageEnemy(e, 100, SCORE_BULLET_KILL);
@@ -919,7 +981,7 @@ export class Game {
       const boss = this.level.boss;
       if (boss && boss.active && !boss.isExploding &&
           (boss.hullHit(this.player.mesh.position, 12) || boss.hazardHit(this.player.mesh.position, 6))) {
-         this.takePlayerDamage();
+         this.takePlayerDamage('boss');
       }
     }
   }
@@ -957,7 +1019,7 @@ export class Game {
     AchievementManager.recordWeaponLevels(this.player.weaponLevel, this.player.missileLevel);
   }
 
-  takePlayerDamage() {
+  takePlayerDamage(cause: DeathCause = 'hazard') {
     if (!this.player.active || this.player.invulnTimer > 0) return;
 
     AchievementManager.recordHitTaken();
@@ -977,10 +1039,21 @@ export class Game {
     }
 
     this.triggerHitStop(0.08);
-    this.playerHit();
+    this.playerHit(cause);
   }
 
-  playerHit() {
+  playerHit(cause: DeathCause = 'hazard') {
+    const pl = this.player;
+    Telemetry.death(this.simTime, {
+      stage: this.currentStage,
+      distance: this.level.distance,
+      progress: Math.min(1, this.level.distance / this.level.bossDistance),
+      cause,
+      weaponLevel: pl.weaponLevel,
+      missileCount: pl.missileCount,
+      missileLevel: pl.missileLevel,
+      drones: pl.drones.length,
+    });
     this.addScreenShake(10, 0.2); // Shake on hit
     const px = this.player.mesh.position.x;
     const py = this.player.mesh.position.y;
@@ -1001,17 +1074,16 @@ export class Game {
       droppedTypes.push('U');
     }
 
-    if (droppedTypes.length > 0) {
-      droppedTypes.forEach((type, index) => {
-        const count = droppedTypes.length;
-        const angle = (index / count) * Math.PI * 2 + (Math.random() * 0.4 - 0.2);
-        const distance = 25 + Math.random() * 20;
-        const spawnX = px + Math.cos(angle) * distance;
-        const spawnY = Math.max(-250, Math.min(250, py + Math.sin(angle) * distance));
-        const p = new Powerup(this.scene, type, spawnX, spawnY);
-        this.powerups.push(p);
-      });
-    }
+    // Knock them loose: they burst outward and stay on screen for a while so
+    // the respawned ship can fly through and win its kit back.
+    droppedTypes.forEach((type, index) => {
+      const angle = (index / droppedTypes.length) * Math.PI * 2 + (Math.random() * 0.4 - 0.2);
+      const spawnY = Math.max(-250, Math.min(250, py));
+      const p = new Powerup(this.scene, type, px, spawnY);
+      const speed = 150 + Math.random() * 60;
+      p.scatter(Math.cos(angle) * speed, Math.sin(angle) * speed);
+      this.powerups.push(p);
+    });
 
     // Lose powerups on death
     this.player.resetState();
@@ -1071,6 +1143,7 @@ export class Game {
     // Game Over screen only after the full explosion animation finishes
     this.scheduler.after(2.5, () => {
       this.gameOver = true;
+      Telemetry.endRun(this.simTime, 'gameover', this.score);
       this.onGameOver(false);
     });
   }
