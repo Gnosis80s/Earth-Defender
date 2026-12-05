@@ -462,7 +462,7 @@ export default function App() {
                 </div>
                 <div className="flex flex-col items-end leading-none gap-[0.3em] w-[16em] whitespace-nowrap">
                   <div className="flex justify-between w-full text-[0.6em] ">
-                    <span className="text-amber-400">MSL x{gameRef.current?.player?.missileCount || 4}{(gameRef.current?.player?.missileLevel ?? 1) >= 2 ? ' SUPER' : ''}</span>
+                    <span className="text-amber-400">MSL x{gameRef.current?.player?.missileCount ?? 2}{(gameRef.current?.player?.missileLevel ?? 1) >= 2 ? ' SUPER' : ''}</span>
                     <span ref={missileLabelRef} className="text-green-400">READY [CTRL]</span>
                   </div>
                   <div className="h-[0.45em] w-full bg-black/60 border border-white/20 rounded-[0.1em] overflow-hidden">

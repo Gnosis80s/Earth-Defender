@@ -284,9 +284,11 @@ export const STAGE_HP_SCALE: Record<number, number> = { 1: 1.1, 2: 1.45, 3: 1.75
 /**
  * Boss (and boss turret) hit points per stage. Tuned by timing fights with a
  * perfect-aim bot: with the kit a player typically has by then, a fight
- * should take the bot ~35-55 s, about 60-100 s for a person who also dodges.
+ * should take the bot ~45-80 s, about 80-140 s for a person who also dodges.
+ * Each boss also holds at every phase change until that phase has run its
+ * attacks at least once (Boss.minPhaseTimes), so no pattern gets skipped.
  */
-export const BOSS_HP_SCALE: Record<number, number> = { 1: 1.2, 2: 0.7, 3: 0.9, 4: 0.5, 5: 0.55 };
+export const BOSS_HP_SCALE: Record<number, number> = { 1: 1.7, 2: 1.0, 3: 1.25, 4: 0.7, 5: 0.77 };
 
 /**
  * Global pacing: every scripted gap is multiplied by this. Lower = more

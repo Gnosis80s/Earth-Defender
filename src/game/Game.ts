@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AssetManager } from './AssetManager';
 import { InputManager } from './InputManager';
-import { Player } from './entities/Player';
+import { Player, BASE_MISSILES } from './entities/Player';
 import { BulletManager, Bullet } from './BulletManager';
 import { ParticleManager } from './ParticleManager';
 import { Level } from './Level';
@@ -51,6 +51,8 @@ const MISSILE2_BOSS_FX: BossImpactFx = { turretColor: 0x00ffff, turretCount: 28,
 /** Score values for kills (bosses and stage clears are scored elsewhere). */
 const SCORE_BULLET_KILL = 100;
 const SCORE_MISSILE_KILL = 150;
+/** Global scale on random power-up drops (0.7 = 30% fewer than the original tuning). */
+const DROP_RATE_SCALE = 0.7;
 const SCORE_GOLD_ASTEROID = 2000;
 
 export class Game {
@@ -95,7 +97,6 @@ export class Game {
   private stageDeaths = 0;
   private stageKills = 0;
   private stageBestChain = 0;
-  private bossIntroShown = false;
   /** Counts down to the next catch-up weapon drop during a boss fight. */
   private bossAidTimer = 0;
   static readonly BOSS_AID_INTERVAL = 25;
@@ -251,7 +252,6 @@ export class Game {
     this.stageDeaths = 0;
     this.stageKills = 0;
     this.stageBestChain = 0;
-    this.bossIntroShown = false;
   }
 
   /** Score multiplier from the current chain. */
@@ -358,6 +358,11 @@ export class Game {
     this.level.moon.ensureMap(this.renderer); // one-time GPU bake of the Moon's surface
     this.level.onAsteroidWarningUpdate = (active, kind = 'field') => this.onAsteroidWarningUpdate(active ? kind : null);
     this.level.onMissileWarningUpdate = (active) => this.onMissileWarningUpdate(active);
+    // Warning card first; Level spawns the boss once it has cleared.
+    this.level.onBossIncoming = (name) => {
+      Music.play('boss');
+      this.onBossIntro(name);
+    };
     this.player = new Player(this.scene);
 
     // Auto-pause when the player tabs away or the window loses focus.
@@ -517,6 +522,8 @@ export class Game {
       }
 
       const currentHp = Math.max(0, boss.hp);
+      // Last phase: the boss theme drives harder.
+      Music.setIntensity(!boss.isExploding && currentHp / boss.maxHp <= 0.3 ? 1 : 0);
       if (currentHp !== this.lastBossHp || boss.isExploding !== this.lastBossExploding) {
         this.lastBossHp = currentHp;
         this.lastBossExploding = boss.isExploding;
@@ -555,11 +562,6 @@ export class Game {
     const level = this.level;
     if (level.bossActive) {
       Telemetry.bossSpawned(this.simTime, this.player.weaponLevel);
-      if (!this.bossIntroShown && level.boss) {
-        this.bossIntroShown = true;
-        Music.play('boss');
-        this.onBossIntro(level.boss.name);
-      }
     }
     else this.bossAidTimer = Game.BOSS_AID_INTERVAL * 0.6; // first aid ~15 s into a fight
     if (!this.checkpointReached && this.player.active && level.distance >= level.checkpointDistance()) {
@@ -777,7 +779,7 @@ export class Game {
 
     SoundManager.playMissile();
 
-    // Spread calculation for dynamic missile count (4, 5, 6, etc.)
+    // Spread for the current salvo size (2 to 6 missiles)
     const spreadSpan = Math.min(64, (count - 1) * 14);
     const vySpan = Math.min(440, (count - 1) * 100);
 
@@ -802,7 +804,7 @@ export class Game {
       return;
     }
 
-    const dropChance = (isHeavy ? 0.35 : 0.12) * Difficulty.current.dropRate;
+    const dropChance = (isHeavy ? 0.35 : 0.12) * DROP_RATE_SCALE * Difficulty.current.dropRate;
     if (Math.random() < dropChance) {
       const candidates: PowerupType[] = [];
 
@@ -873,7 +875,7 @@ export class Game {
 
     if (isGold) {
       AchievementManager.recordGoldenAsteroidDestroyed();
-      this.particles.spawnExplosion(x, y, 0xffd700, 60);
+      this.particles.spawnKillBlast(x, y, 0xffd700, e.radius * 2, 60);
       this.particles.spawnExplosion(x, y, 0xffffff, 40);
       this.addScore(SCORE_GOLD_ASTEROID);
     } else {
@@ -890,11 +892,13 @@ export class Game {
 
     if (e.type.startsWith('asteroid')) {
       // Rock dust rather than a fireball.
-      this.particles.spawnExplosion(x, y, isGold ? 0xffd700 : 0xb89a7a, e.type === 'asteroid_chunk' ? 10 : 18);
+      this.particles.spawnKillBlast(x, y, isGold ? 0xffd700 : 0xb89a7a, e.radius * 2, e.type === 'asteroid_chunk' ? 10 : 18);
       this.particles.spawnExplosion(x, y, 0x6b5a50, e.type === 'asteroid_large' ? 16 : 8);
       if (e.type === 'asteroid_large') this.splitAsteroid(e);
     } else {
-      this.particles.spawnExplosion(x, y, 0xff4400, 20);
+      const big = Game.isLargeExplosionType(e.type);
+      this.particles.spawnKillBlast(x, y, 0xff4400, e.radius * 2, big ? 34 : 20);
+      this.particles.spawnExplosion(x, y, 0xffcc33, big ? 14 : 8);
     }
     SoundManager.playExplosion(Game.isLargeExplosionType(e.type) ? 'large' : 'small', 0.8 + Math.random() * 0.4);
 
@@ -963,7 +967,7 @@ export class Game {
       if (t.hp <= 0) {
         t.active = false;
         t.mesh.visible = false;
-        this.particles.spawnExplosion(tx, ty, 0xd946ef, 35);
+        this.particles.spawnKillBlast(tx, ty, 0xd946ef, 40, 35);
         this.particles.spawnExplosion(tx, ty, 0xffff00, 25);
         SoundManager.playExplosion('large', 0.8 + Math.random() * 0.4);
         this.addScreenShake(8, 0.2);
@@ -977,8 +981,12 @@ export class Game {
 
     if (boss.hullHit(pos, radius)) {
       const k = boss.weakSpotScale(pos);
+      const locked = boss.phaseLocked;
       if (k > 0) boss.takeDamage(damage * k);
-      if (k > 1) {
+      if (locked && k > 0) {
+        // Holding at a phase change: hits glance off until the phase has played out.
+        this.particles.spawnSparks(pos.x, pos.y, Math.PI * (0.75 + Math.random() * 0.5), 0x9ee8ff, 4);
+      } else if (k > 1) {
         // Weak spot: hot pink burst.
         this.particles.spawnExplosion(pos.x, pos.y, 0xff3a5a, fx.bodyCount + 6);
       } else if (k < 1) {
@@ -1178,7 +1186,7 @@ export class Game {
     for (let i = 0; i < this.player.drones.length; i++) {
       droppedTypes.push('D');
     }
-    for (let i = 4; i < this.player.missileCount; i++) {
+    for (let i = BASE_MISSILES; i < this.player.missileCount; i++) {
       droppedTypes.push('M');
     }
     if (this.player.missileLevel > 1) {

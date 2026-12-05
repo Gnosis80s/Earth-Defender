@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EARTH_FROM_MOON_SIZE } from './art/Stage4Art';
 import { AssetManager } from './AssetManager';
 import { Enemy } from './entities/Enemy';
-import { Boss } from './entities/Boss';
+import { Boss, BOSS_NAMES } from './entities/Boss';
 import { AsteroidFortress } from './entities/AsteroidFortress';
 import { SolarDock } from './entities/SolarDock';
 import { VoidLeviathan } from './entities/VoidLeviathan';
@@ -76,6 +76,11 @@ export class Level {
   distance = 0;
   bossDistance = 4500;
   bossActive = false;
+  /** Seconds left on the boss warning card; the boss spawns when it runs out. */
+  bossIncomingTimer = 0;
+  /** Matches the intro card's on-screen time (App hides it after 2.6 s). */
+  static readonly BOSS_INTRO_TIME = 2.8;
+  onBossIncoming: (name: string) => void = () => {};
   bossDefeated = false;
   currentStage = 1;
   hardcoreMode = false;
@@ -395,6 +400,7 @@ export class Level {
     this.currentStage = stage;
     this.distance = 0;
     this.bossActive = false;
+    this.bossIncomingTimer = 0;
     this.bossDefeated = false;
     this.scrollSpeed = 100 + (stage - 1) * 20;
 
@@ -560,7 +566,7 @@ export class Level {
     if (player && (player.isStage4Entry || player.isStage1Takeoff)) {
       return false;
     }
-    return !this.bossActive && !(this.blastDoorActive && !this.blastDoorCleared);
+    return !this.bossActive && this.bossIncomingTimer <= 0 && !(this.blastDoorActive && !this.blastDoorCleared);
   }
 
   /**
@@ -889,6 +895,15 @@ export class Level {
       }
     }
 
+    if (this.bossIncomingTimer > 0) {
+      this.bossIncomingTimer -= dt;
+      if (this.bossIncomingTimer <= 0) {
+        this.bossIncomingTimer = 0;
+        this.spawnBoss(camX);
+        this.bossActive = true;
+      }
+    }
+
     // Ships from already-launched formations keep arriving on their own timers.
     this.updatePendingSpawns(dt, camX);
 
@@ -967,8 +982,9 @@ export class Level {
         this.minefieldActive = false;
         if (this.mineWarning) { this.mineWarning = false; this.onAsteroidWarningUpdate(false, 'mines'); }
         this.lunarTurretSectionActive = false;
-        this.spawnBoss(camX);
-        this.bossActive = true;
+        // Hold the boss back until its warning card has cleared.
+        this.bossIncomingTimer = Level.BOSS_INTRO_TIME;
+        this.onBossIncoming(BOSS_NAMES[this.currentStage] ?? BOSS_NAMES[5]);
       }
     }
   }

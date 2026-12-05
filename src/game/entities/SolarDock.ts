@@ -67,6 +67,9 @@ export class SolarDock extends Boss {
 
   constructor(scene: THREE.Scene, x: number, y: number) {
     super(scene, x, y, 3, DOCK_HUB_W, DOCK_HUB_H);
+    // Phase pacing: each phase runs at least one full attack cycle (beams + wing volley ~5 s; + mines ~8 s).
+    this.phaseThresholds = [0.65, 0.3];
+    this.minPhaseTimes = [10, 10, 13];
     this.radius = 46;
 
     for (const sign of [1, -1] as const) {
@@ -399,7 +402,7 @@ export class SolarDock extends Boss {
     if (!game?.level) return;
     for (const e of game.level.enemies as Enemy[]) {
       if (e.active && e.type === 'solar_mine') {
-        particles?.spawnExplosion(e.mesh.position.x, e.mesh.position.y, 0x7ae07a, 10);
+        particles?.spawnKillBlast(e.mesh.position.x, e.mesh.position.y, 0x7ae07a, e.radius * 2, 10);
         e.active = false;
         e.mesh.visible = false;
       }

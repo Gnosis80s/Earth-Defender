@@ -22,8 +22,17 @@ export class ParticleManager {
   public particles: Particle[] = [];
   private scene: THREE.Scene;
   
-  private maxAdditive = 600;
-  private maxSmoke = 150;
+  private maxAdditive = 1200;
+  private maxSmoke = 200;
+  /** Rotating search start so allocation doesn't rescan the busy front of the pool. */
+  private cursor = 0;
+
+  // Kill blasts: a separate small ring-buffer pool so a destroyed enemy
+  // always gets its explosion, however busy the particle pool is.
+  private static readonly MAX_BLASTS = 64;
+  private blasts: { x: number; y: number; size: number; life: number; maxLife: number; r: number; g: number; b: number }[] = [];
+  private blastNext = 0;
+  private blastMesh: THREE.InstancedMesh;
   private additiveMesh: THREE.InstancedMesh;
   private smokeMesh: THREE.InstancedMesh;
 
@@ -62,6 +71,21 @@ export class ParticleManager {
     this.smokeMesh.frustumCulled = false;
     this.scene.add(this.smokeMesh);
 
+    this.blastMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      map: ParticleManager.makeBlastTexture(),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }), ParticleManager.MAX_BLASTS);
+    this.blastMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blastMesh.renderOrder = 16;
+    this.blastMesh.count = 0;
+    this.blastMesh.frustumCulled = false;
+    this.scene.add(this.blastMesh);
+    for (let i = 0; i < ParticleManager.MAX_BLASTS; i++) {
+      this.blasts.push({ x: 0, y: 0, size: 0, life: 0, maxLife: 1, r: 1, g: 1, b: 1 });
+    }
+
     // Pre-allocate zero-GC particle pool
     const totalCap = this.maxAdditive + this.maxSmoke;
     for (let i = 0; i < totalCap; i++) {
@@ -83,19 +107,68 @@ export class ParticleManager {
     }
   }
 
-  private allocParticle(): Particle | null {
-    for (let i = 0; i < this.particles.length; i++) {
+  /**
+   * A free particle, or null if the pool is full. With `steal`, a full pool
+   * recycles a live particle instead, so explosions are never dropped.
+   */
+  private allocParticle(steal = false): Particle | null {
+    const n = this.particles.length;
+    for (let k = 0; k < n; k++) {
+      const i = (this.cursor + k) % n;
       if (!this.particles[i].active) {
+        this.cursor = (i + 1) % n;
         return this.particles[i];
       }
     }
-    return null;
+    if (!steal) return null;
+    const p = this.particles[this.cursor];
+    this.cursor = (this.cursor + 1) % n;
+    return p;
+  }
+
+  /** Soft fireball with a bright shock ring, drawn once. */
+  private static makeBlastTexture(): THREE.Texture {
+    const S = 64;
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    const core = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    core.addColorStop(0, 'rgba(255,255,255,1)');
+    core.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    core.addColorStop(0.7, 'rgba(255,255,255,0.12)');
+    core.addColorStop(0.82, 'rgba(255,255,255,0.75)');
+    core.addColorStop(0.9, 'rgba(255,255,255,0.35)');
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = core;
+    g.fillRect(0, 0, S, S);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  /**
+   * Guaranteed death explosion: an expanding fireball and shock ring plus a
+   * particle burst. `size` is roughly the enemy's diameter in world units.
+   */
+  spawnKillBlast(x: number, y: number, color: THREE.ColorRepresentation, size: number, count: number = 20) {
+    const col = this.tempColor.set(color);
+    const b = this.blasts[this.blastNext];
+    this.blastNext = (this.blastNext + 1) % ParticleManager.MAX_BLASTS;
+    b.x = x; b.y = y;
+    b.size = Math.max(28, size * 1.6);
+    b.maxLife = b.life = 0.32 + Math.min(0.25, size / 400);
+    b.r = Math.min(1, col.r * 0.6 + 0.4);
+    b.g = Math.min(1, col.g * 0.6 + 0.4);
+    b.b = Math.min(1, col.b * 0.6 + 0.4);
+    this.spawnExplosion(x, y, color, count);
   }
 
   public clear() {
     for (const p of this.particles) {
       p.active = false;
     }
+    for (const b of this.blasts) b.life = 0;
+    this.blastMesh.count = 0;
     this.additiveMesh.count = 0;
     this.smokeMesh.count = 0;
   }
@@ -109,7 +182,7 @@ export class ParticleManager {
     // 1. High-velocity white-hot core flash
     const coreCount = Math.min(8, Math.ceil(count * 0.3));
     for (let i = 0; i < coreCount; i++) {
-      const p = this.allocParticle();
+      const p = this.allocParticle(true);
       if (!p) break;
       p.x = x;
       p.y = y;
@@ -130,7 +203,7 @@ export class ParticleManager {
 
     // 2. Colored main fireball burst
     for (let i = 0; i < count; i++) {
-      const p = this.allocParticle();
+      const p = this.allocParticle(true);
       if (!p) break;
       p.x = x;
       p.y = y;
@@ -298,6 +371,27 @@ export class ParticleManager {
     if (this.additiveMesh.instanceColor) {
       this.additiveMesh.instanceColor.needsUpdate = true;
     }
+
+    let blastIdx = 0;
+    for (const b of this.blasts) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      if (b.life <= 0) continue;
+      const t = 1 - b.life / b.maxLife; // 0 → 1
+      const ease = 1 - (1 - t) * (1 - t);
+      const scale = b.size * (0.35 + 0.65 * ease);
+      this.dummy.position.set(b.x, b.y, 2);
+      this.dummy.scale.set(scale, scale, 1);
+      this.dummy.updateMatrix();
+      this.blastMesh.setMatrixAt(blastIdx, this.dummy.matrix);
+      const a = (1 - t) * (1 - t);
+      this.tempColor.setRGB(b.r * a, b.g * a, b.b * a);
+      this.blastMesh.setColorAt(blastIdx, this.tempColor);
+      blastIdx++;
+    }
+    this.blastMesh.count = blastIdx;
+    this.blastMesh.instanceMatrix.needsUpdate = true;
+    if (this.blastMesh.instanceColor) this.blastMesh.instanceColor.needsUpdate = true;
 
     this.smokeMesh.count = smokeIdx;
     this.smokeMesh.instanceMatrix.needsUpdate = true;

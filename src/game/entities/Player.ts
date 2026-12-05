@@ -8,6 +8,9 @@ import { Drone } from './Drone';
 import { SoundManager } from '../SoundManager';
 import { strobe } from '../Settings';
 
+/** Missiles per salvo at the start of a run; M pickups raise it to 6. */
+export const BASE_MISSILES = 2;
+
 export class Player extends Entity {
   speed: number = 300;
   fireCooldown: number = 0;
@@ -22,7 +25,7 @@ export class Player extends Entity {
 
   missileCooldown: number = 0;
   maxMissileCooldown: number = 5.0;
-  missileCount: number = 4;
+  missileCount: number = BASE_MISSILES;
   missileLevel: number = 1;
   laserColor: string = 'bulletPlayer';
   isHyperspaceJump: boolean = false;
@@ -137,7 +140,7 @@ export class Player extends Entity {
 
   resetState() {
     this.weaponLevel = 1;
-    this.missileCount = 4;
+    this.missileCount = BASE_MISSILES;
     this.missileLevel = 1;
     this.hasShield = false;
     this.isHyperspaceJump = false;

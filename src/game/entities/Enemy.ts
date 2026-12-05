@@ -248,7 +248,7 @@ export class Enemy extends Entity {
 
       if (this.explodeTimer <= 0) {
         if (particles) {
-          particles.spawnExplosion(this.mesh.position.x, this.mesh.position.y, 0xff0055, 120);
+          particles.spawnKillBlast(this.mesh.position.x, this.mesh.position.y, 0xff0055, this.radius * 3, 120);
           particles.spawnExplosion(this.mesh.position.x, this.mesh.position.y, 0x00ffff, 90);
           particles.spawnExplosion(this.mesh.position.x, this.mesh.position.y, 0xffff00, 70);
         }
@@ -289,7 +289,7 @@ export class Enemy extends Entity {
             const a = a0 + (k / 8) * Math.PI * 2;
             bullets?.spawn(pos.x, pos.y, Math.cos(a) * 135, Math.sin(a) * 135, false);
           }
-          particles?.spawnExplosion(pos.x, pos.y, 0xff5a4a, 22);
+          particles?.spawnKillBlast(pos.x, pos.y, 0xff5a4a, this.radius * 2, 22);
           particles?.spawnExplosion(pos.x, pos.y, 0x7ae07a, 10);
           SoundManager.playExplosion('small', 1.2);
           this.active = false;
@@ -304,7 +304,7 @@ export class Enemy extends Entity {
         this.driftVy -= this.gravity * dt;
         // Falling rocks shatter on the lunar floor.
         if (this.driftVy < 0 && this.mesh.position.y < -215) {
-          particles?.spawnExplosion(this.mesh.position.x, this.mesh.position.y, 0x8f96a1, 10);
+          particles?.spawnKillBlast(this.mesh.position.x, this.mesh.position.y, 0x8f96a1, this.radius * 2, 10);
           this.active = false;
           this.mesh.visible = false;
           return;

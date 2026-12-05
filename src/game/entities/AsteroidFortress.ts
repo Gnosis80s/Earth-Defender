@@ -56,6 +56,9 @@ export class AsteroidFortress extends Boss {
 
   constructor(scene: THREE.Scene, x: number, y: number) {
     super(scene, x, y, 2, FORTRESS_W, FORTRESS_H);
+    // Phase pacing: each phase runs at least one full attack cycle (volley 3.6 s; + spiral 7 s; storm + spiral + volley 13 s).
+    this.phaseThresholds = [0.6, 0.3];
+    this.minPhaseTimes = [10, 12, 14];
     this.radius = 60; // only used by generic code paths; hullHit below is an ellipse
 
     const sprite = (tex: string, w: number, h: number, order: number, additive = false) => {
@@ -311,7 +314,7 @@ export class AsteroidFortress extends Boss {
     if (!game?.level) return;
     for (const e of game.level.enemies as Enemy[]) {
       if (e.active && e.type.startsWith('asteroid')) {
-        particles?.spawnExplosion(e.mesh.position.x, e.mesh.position.y, 0xb89a7a, 10);
+        particles?.spawnKillBlast(e.mesh.position.x, e.mesh.position.y, 0xb89a7a, e.radius * 2, 10);
         e.active = false;
         e.mesh.visible = false;
       }

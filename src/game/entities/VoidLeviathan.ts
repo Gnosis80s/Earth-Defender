@@ -60,6 +60,9 @@ export class VoidLeviathan extends Boss {
 
   constructor(scene: THREE.Scene, x: number, y: number) {
     super(scene, x, GROUND_Y - 200, 4, WORM_HEAD.w, WORM_HEAD.h);
+    // Phase pacing: each phase runs at least one full attack cycle (arc ~5 s; arc + rear ~13 s; arc, rear, arc ~18 s).
+    this.phaseThresholds = [0.6, 0.3];
+    this.minPhaseTimes = [10, 15, 18];
     (this.mesh.material as THREE.MeshBasicMaterial).map = AssetManager.getTexture('boss4_head');
     (this.mesh.material as THREE.MeshBasicMaterial).clippingPlanes = this.clip;
     this.maxHp = this.hp = 1300; // the head is only exposed part of the time

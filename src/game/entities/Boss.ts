@@ -18,6 +18,15 @@ export interface BossTurret {
   mesh: THREE.Mesh;
 }
 
+/** Boss names by stage, known before the boss is built (for the intro card). */
+export const BOSS_NAMES: Record<number, string> = {
+  1: 'MECHA DREADNOUGHT',
+  2: 'CYBER CORE DESTROYER',
+  3: 'SOLAR DOCK OVERLORD',
+  4: 'VOID LEVIATHAN',
+  5: 'MOTHER BRAIN OVERLORD',
+};
+
 export class Boss extends Entity {
   timer: number = 0;
   phase: number = 1;
@@ -33,6 +42,17 @@ export class Boss extends Entity {
   explodeTickTimer: number = 0;
 
   turrets: BossTurret[] = [];
+
+  /**
+   * Phase pacing. HP fractions where the attack pattern changes, and the
+   * minimum seconds each phase must run before damage can push the boss into
+   * the next one (the last entry gates the kill). This makes sure every
+   * pattern gets shown, however strong the player is.
+   */
+  protected phaseThresholds: number[] = [0.5];
+  protected minPhaseTimes: number[] = [13, 11];
+  private phaseIdx = 0;
+  private phaseTime = 0;
 
   // Special attack & telegraphing states
   isChargingBeam: boolean = false;
@@ -58,19 +78,19 @@ export class Boss extends Entity {
     this.stage = stage;
 
     if (stage === 1) {
-      this.name = 'MECHA DREADNOUGHT';
+      this.name = BOSS_NAMES[1];
       this.maxHp = 600;
     } else if (stage === 2) {
-      this.name = 'CYBER CORE DESTROYER';
+      this.name = BOSS_NAMES[2];
       this.maxHp = 1150;
     } else if (stage === 3) {
-      this.name = 'SOLAR DOCK OVERLORD';
+      this.name = BOSS_NAMES[3];
       this.maxHp = 1350;
     } else if (stage === 4) {
-      this.name = 'VOID LEVIATHAN';
+      this.name = BOSS_NAMES[4];
       this.maxHp = 1700;
     } else {
-      this.name = 'MOTHER BRAIN OVERLORD';
+      this.name = BOSS_NAMES[5];
       this.maxHp = 2250;
     }
     
@@ -182,9 +202,28 @@ export class Boss extends Entity {
     });
   }
 
+  /** Lowest HP allowed until phase `idx` has run its minimum time (just above its threshold; 1 for the last). */
+  private phaseFloor(idx: number): number {
+    return idx < this.phaseThresholds.length ? Math.floor(this.phaseThresholds[idx] * this.maxHp) + 1 : 1;
+  }
+
+  /** True while hits can't lower HP because the current phase hasn't finished showing its attacks. */
+  get phaseLocked(): boolean {
+    return !this.isExploding && this.phaseTime < (this.minPhaseTimes[this.phaseIdx] ?? 0)
+      && this.hp <= this.phaseFloor(this.phaseIdx);
+  }
+
   takeDamage(amount: number) {
     if (this.isExploding) return;
-    this.hp -= amount;
+    const ready = this.phaseTime >= (this.minPhaseTimes[this.phaseIdx] ?? 0);
+    // Not ready: hold at this phase's floor. Ready: allow at most one phase per hit.
+    const last = this.phaseIdx >= this.phaseThresholds.length;
+    const floor = !ready ? this.phaseFloor(this.phaseIdx) : last ? 0 : this.phaseFloor(this.phaseIdx + 1);
+    this.hp = Math.max(this.hp - amount, Math.min(this.hp, floor));
+    while (this.phaseIdx < this.phaseThresholds.length && this.hp <= this.phaseThresholds[this.phaseIdx] * this.maxHp) {
+      this.phaseIdx++;
+      this.phaseTime = 0;
+    }
     this.damageFlashTimer = 0.06;
     if (this.hp <= 0 && !this.isExploding) {
       this.hp = 0;
@@ -291,6 +330,7 @@ export class Boss extends Entity {
     }
 
     this.timer += dt;
+    this.phaseTime += dt;
     this.behave(dt, time, cameraX, bullets, particles, game, playerPos);
 
     if (this.hp <= 0 && !this.isExploding) {

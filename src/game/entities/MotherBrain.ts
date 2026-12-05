@@ -45,6 +45,9 @@ export class MotherBrain extends Boss {
 
   constructor(scene: THREE.Scene, x: number, y: number) {
     super(scene, x, y, 5, BRAIN_W, BRAIN_H);
+    // Phase pacing: each phase runs at least one full attack cycle (pulse/larvae ~7 s; bolts ~10 s; spiral cycle ~12 s).
+    this.phaseThresholds = [0.65, 0.3];
+    this.minPhaseTimes = [11, 13, 15];
     this.radius = 70;
 
     const glowTex = AssetManager.getTexture('boss3_lens_glow');
