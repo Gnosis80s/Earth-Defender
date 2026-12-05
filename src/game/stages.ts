@@ -12,6 +12,7 @@ export const STAGES: StageInfo[] = [
   { id: 3, name: 'LUNAR ORBIT', accent: '#e0b24a' },
   { id: 4, name: 'MOON SURFACE', accent: '#c4ccd8' },
   { id: 5, name: 'MOON CORE', accent: '#ff5d73' },
+  { id: 6, name: 'ESCAPE', accent: '#ff9a3d' },
 ];
 
 export const stageName = (id: number) => STAGES.find((s) => s.id === id)?.name ?? `STAGE ${id}`;

@@ -41,6 +41,8 @@ export class Player extends Entity {
   stage4EntryTimer: number = 0;
   targetEntryX: number = 0;
   isStage1Takeoff: boolean = false;
+  /** Set while a cutscene (the stage 6 finale) moves the ship directly. */
+  isScripted = false;
   stage1TakeoffTimer: number = 0;
 
   constructor(scene: THREE.Scene) {
@@ -151,7 +153,10 @@ export class Player extends Entity {
     this.stage4EntryTimer = 0;
     this.isStage1Takeoff = false;
     this.stage1TakeoffTimer = 0;
+    this.isScripted = false;
     this.mesh.rotation.z = 0;
+    this.mesh.scale.setScalar(1);
+    if (this.shieldMesh) this.shieldMesh.scale.setScalar(1);
     if (this.shieldMesh) this.shieldMesh.visible = false;
     for (const d of this.drones) {
       d.destroy(this.scene);
@@ -161,6 +166,21 @@ export class Player extends Entity {
 
   update(dt: number, time: number, cameraX: number, bullets?: BulletManager, particles?: ParticleManager, game?: any) {
     if (!this.active) return;
+
+    if (this.isScripted) {
+      // The cutscene owns position, rotation, scale and visibility.
+      if (this.shieldMesh) {
+        this.shieldMesh.position.copy(this.mesh.position);
+        this.shieldMesh.rotation.z += dt * 3;
+        this.shieldMesh.visible = this.hasShield && this.mesh.visible;
+      }
+      const shrinking = this.mesh.scale.x < 0.98;
+      for (const drone of this.drones) {
+        drone.update(dt, time, this.mesh.position.x, this.mesh.position.y, bullets, false);
+        drone.mesh.visible = this.mesh.visible && !shrinking;
+      }
+      return;
+    }
 
     if (this.isStage3Exit) {
       this.stage3ExitTimer += dt;

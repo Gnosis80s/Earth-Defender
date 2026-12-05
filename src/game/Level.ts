@@ -12,6 +12,7 @@ import { ParticleManager } from './ParticleManager';
 import { BlastDoor } from './entities/BlastDoor';
 import { Launchpad } from './entities/Launchpad';
 import { Difficulty } from './Difficulty';
+import { ESCAPE_LENGTH, ESCAPE_SCROLL_SPEED } from './EscapeStage';
 import {
   STAGE_WAVES, STAGE_SHIP_CAP, STAGE_HP_SCALE, BOSS_HP_SCALE, WAVE_GAP_SCALE, LOOP_GAP_FACTOR, LOOP_MIN_GAP_SCALE, LOOP_CAP_BONUS,
   SpawnSpec, expandFormation,
@@ -101,6 +102,11 @@ export class Level {
   stage4Subboss: Enemy | null = null;
 
   launchpad: Launchpad | null = null;
+
+  /** Stage 6: the camera stops at the exit shaft while the cutscene plays. */
+  holdCamera = false;
+  /** Stage 6 finale: out of the tunnel and over the lunar surface. */
+  escapeSurface = false;
 
   // Wave director state (see Waves.ts)
   private waveIndex = 0;
@@ -371,8 +377,8 @@ export class Level {
     this.scene.add(this.bgSolarDock2);
 
     const geoCavern = new THREE.PlaneGeometry(800, 600);
-    this.matCavernFar1 = new THREE.MeshBasicMaterial({ map: null, transparent: false, depthWrite: false });
-    this.matCavernFar2 = new THREE.MeshBasicMaterial({ map: null, transparent: false, depthWrite: false });
+    this.matCavernFar1 = new THREE.MeshBasicMaterial({ map: null, transparent: false, depthWrite: false, side: THREE.DoubleSide });
+    this.matCavernFar2 = new THREE.MeshBasicMaterial({ map: null, transparent: false, depthWrite: false, side: THREE.DoubleSide });
     this.bgCavernFar1 = new THREE.Mesh(geoCavern, this.matCavernFar1);
     this.bgCavernFar1.position.set(0, 0, -8);
     this.bgCavernFar1.renderOrder = 2;
@@ -383,8 +389,8 @@ export class Level {
     this.scene.add(this.bgCavernFar1);
     this.scene.add(this.bgCavernFar2);
 
-    this.matCavern1 = new THREE.MeshBasicMaterial({ map: null, transparent: true, depthWrite: false });
-    this.matCavern2 = new THREE.MeshBasicMaterial({ map: null, transparent: true, depthWrite: false });
+    this.matCavern1 = new THREE.MeshBasicMaterial({ map: null, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.matCavern2 = new THREE.MeshBasicMaterial({ map: null, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.bgCavern1 = new THREE.Mesh(geoCavern, this.matCavern1);
     this.bgCavern1.position.set(0, 0, -4);
     this.bgCavern1.renderOrder = 4;
@@ -441,9 +447,15 @@ export class Level {
       this.bossDistance = 8400; // minefield 3800-6200
     } else if (stage === 4) {
       this.bossDistance = 8500;
-    } else {
+    } else if (stage === 5) {
       this.bossDistance = 8000; // 60% cavern = 4800, 40% factory = 3200
+    } else {
+      // Stage 6 has no boss: the run ends at the exit shaft.
+      this.bossDistance = ESCAPE_LENGTH;
+      this.scrollSpeed = ESCAPE_SCROLL_SPEED;
     }
+    this.holdCamera = false;
+    this.escapeSurface = false;
 
     if (this.boss) {
       this.boss.destroy(this.scene);
@@ -489,7 +501,8 @@ export class Level {
       if (stage === 2) AssetManager.ensure(AssetManager.STAGE2_TEXTURES);
       if (stage === 3) AssetManager.ensure(AssetManager.STAGE3_TEXTURES);
       if (stage === 4) AssetManager.ensure(AssetManager.STAGE4_TEXTURES);
-      if (stage === 5) AssetManager.ensure(AssetManager.STAGE5_TEXTURES);
+      if (stage === 5 || stage === 6) AssetManager.ensure(AssetManager.STAGE5_TEXTURES);
+      if (stage === 6) AssetManager.ensure(AssetManager.STAGE4_TEXTURES);
       this.setAsteroidBeltVisible(stage === 2);
       this.setLunarOrbitVisible(stage === 3);
       this.bgMountains1.visible = false;
@@ -503,10 +516,7 @@ export class Level {
       this.bgEarth.visible = (stage === 4);
       this.bgSolarDock1.visible = false;
       this.bgSolarDock2.visible = false;
-      this.bgCavernFar1.visible = (stage === 5);
-      this.bgCavernFar2.visible = (stage === 5);
-      this.bgCavern1.visible = (stage === 5);
-      this.bgCavern2.visible = (stage === 5);
+      this.setCavernVisible(stage === 5 || stage === 6);
       this.bgMoon.visible = (stage === 1 || stage === 2 || stage === 3);
       
       if (stage === 2 || stage === 3) {
@@ -514,7 +524,12 @@ export class Level {
         this.moon.setRotation(0);
       }
 
+      // Stage 6 runs back out the way stage 5 came in, so its tiles are mirrored.
+      for (const m of [this.bgCavernFar1, this.bgCavernFar2, this.bgCavern1, this.bgCavern2]) {
+        m.scale.x = stage === 6 ? -1 : 1;
+      }
       if (stage === 5) {
+        for (const m of [this.matCavernFar1, this.matCavernFar2, this.matCavern1, this.matCavern2]) m.color.setRGB(1, 1, 1);
         this.matCavernFar1.map = AssetManager.getTexture('bg_cavern_far');
         this.matCavernFar1.needsUpdate = true;
         this.matCavernFar2.map = AssetManager.getTexture('bg_cavern_far');
@@ -545,7 +560,77 @@ export class Level {
       }
     }
     posAttr.needsUpdate = true;
-    this.starsPoints.visible = (stage !== 5);
+    this.starsPoints.visible = !this.inTunnel;
+  }
+
+  /** Stages 5 and 6 (until the finale) are underground: no sky. */
+  private get inTunnel(): boolean {
+    return this.currentStage === 5 || (this.currentStage === 6 && !this.escapeSurface);
+  }
+
+  private setCavernVisible(on: boolean) {
+    this.bgCavernFar1.visible = on;
+    this.bgCavernFar2.visible = on;
+    this.bgCavern1.visible = on;
+    this.bgCavern2.visible = on;
+  }
+
+  /**
+   * Stage 6 tunnel: the near layer is locked to the play plane (so falling
+   * girders and fire jets sit on the walls they come from), tile n centred at
+   * n * 800. Factory first, then the throat, and the entry tile with the shaft
+   * at the end. All tiles are mirrored (see setStage).
+   */
+  private updateEscapeTunnel(camX: number) {
+    const W = 800;
+    const base = Math.floor((camX + W / 2) / W) * W; // centre of the tile under the camera
+    const near = (idx: number) => idx <= 5 ? 'bg_factory' : idx === 6 ? 'bg_cavern_to_factory'
+      : idx < ESCAPE_LENGTH / W ? 'bg_cavern' : 'bg_cavern_entry';
+    const left = camX >= base ? base : base - W;
+    this.bgCavern1.position.x = left;
+    this.bgCavern2.position.x = left + W;
+    this.setTileMap(this.matCavern1, near(Math.round(left / W)));
+    this.setTileMap(this.matCavern2, near(Math.round(left / W) + 1));
+
+    // Far layer: slow parallax, swapping to the rock throat about when the near layer does.
+    const farX = camX * 0.4;
+    const far1 = camX - (farX % W);
+    this.bgCavernFar1.position.x = far1;
+    this.bgCavernFar2.position.x = far1 + W;
+    const far = (tileX: number) => {
+      const idx = Math.floor(tileX / W);
+      return idx < 5 ? 'bg_factory_far' : idx === 5 ? 'bg_cavern_to_factory_far' : 'bg_cavern_far';
+    };
+    this.setTileMap(this.matCavernFar1, far(far1));
+    this.setTileMap(this.matCavernFar2, far(far1 + W));
+  }
+
+  private setTileMap(mat: THREE.MeshBasicMaterial, name: string) {
+    const tex = AssetManager.getTexture(name);
+    if (mat.map !== tex) {
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
+  }
+
+  /** Stage 6 finale: swap the tunnel for the lunar surface, Earth in the sky. */
+  setEscapeSurface(on: boolean) {
+    this.escapeSurface = on;
+    this.setCavernVisible(!on);
+    this.bgLunar1.visible = on;
+    this.bgLunar2.visible = on;
+    this.bgLunarFar1.visible = on;
+    this.bgLunarFar2.visible = on;
+    this.bgEarth.visible = on;
+    this.starsPoints.visible = on;
+    if (on) {
+      const posAttr = this.starsPoints.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < 300; i++) this.starPositions[i * 3 + 1] = -90 + Math.random() * 370;
+      posAttr.needsUpdate = true;
+      // Drift slowly over the plain while the ship climbs away.
+      this.holdCamera = false;
+      this.scrollSpeed = 70;
+    }
   }
 
   /**
@@ -566,6 +651,7 @@ export class Level {
     if (player && (player.isStage4Entry || player.isStage1Takeoff)) {
       return false;
     }
+    if (this.holdCamera) return false;
     return !this.bossActive && this.bossIncomingTimer <= 0 && !(this.blastDoorActive && !this.blastDoorCleared);
   }
 
@@ -583,7 +669,7 @@ export class Level {
         this.starPositions[i * 3] += 900;
         if (this.currentStage === 1) {
           this.starPositions[i * 3 + 1] = 40 + Math.random() * 240;
-        } else if (this.currentStage === 4) {
+        } else if (this.currentStage === 4 || this.escapeSurface) {
           this.starPositions[i * 3 + 1] = -90 + Math.random() * 370;
         } else {
           this.starPositions[i * 3 + 1] = (Math.random() - 0.5) * 560;
@@ -604,6 +690,8 @@ export class Level {
 
     if (this.isCameraScrolling(player)) {
       this.distance += this.scrollSpeed * dt;
+      // Stage 6 ends at the exit shaft; the finale takes it from there.
+      if (this.currentStage === 6 && !this.escapeSurface) this.distance = Math.min(this.distance, ESCAPE_LENGTH);
       this.camera.position.x = this.distance;
     }
 
@@ -611,7 +699,7 @@ export class Level {
     const camX = this.camera.position.x;
     
     // Starfield anchored to camera (per-star scrolling happens in updateStarfield)
-    this.starsPoints.visible = (this.currentStage !== 5);
+    this.starsPoints.visible = !this.inTunnel;
     this.starsPoints.position.x = camX;
 
     // Stage 1 night-city layers
@@ -675,7 +763,15 @@ export class Level {
 
     // Stage 5: steady light in the tunnel. Once the Mother Brain wakes, a
     // lub-dub heartbeat darkens and brightens the walls, racing as it nears death.
-    if (this.currentStage === 5) {
+    if (this.currentStage === 5 && this.bossDefeated) {
+      // Self-destruct: red alarm light, pulsing.
+      this.heartT += dt;
+      const a = 0.5 + 0.5 * Math.sin(this.heartT * Math.PI * 2 * 1.1);
+      this.matCavern1.color.setRGB(1, 0.6 - 0.2 * a, 0.5 - 0.22 * a);
+      this.matCavern2.color.copy(this.matCavern1.color);
+      this.matCavernFar1.color.setRGB(0.85, 0.45, 0.4);
+      this.matCavernFar2.color.setRGB(0.85, 0.45, 0.4);
+    } else if (this.currentStage === 5) {
       const dread = this.boss && (this.boss as any).dread !== undefined ? (this.boss as any).dread : 0;
       this.heartT += dt * (1 / (1.15 - 0.55 * dread));
       const ph = this.heartT % 1;
@@ -757,8 +853,10 @@ export class Level {
       }
     }
 
+    if (this.currentStage === 6 && !this.escapeSurface) this.updateEscapeTunnel(camX);
+
     // Moon & Earth Parallax
-    if (this.currentStage === 4) {
+    if (this.currentStage === 4 || this.escapeSurface) {
       // Earth is effectively at infinity and hangs fixed in the lunar sky, so it
       // stays put on screen: right of the HUD's hi-score and clear of the boss
       // bar, with the far hills cutting off the bottom of the disc.
@@ -969,7 +1067,7 @@ export class Level {
             this.runWaveDirector(dt, 1, 1);
           }
         }
-      } else if (!this.bossActive && !this.bossDefeated && this.distance >= this.bossDistance) {
+      } else if (!this.bossActive && !this.bossDefeated && this.distance >= this.bossDistance && this.currentStage !== 6) {
         if (this.asteroidWarning) {
           this.asteroidWarning = false;
           this.onAsteroidWarningUpdate(false);
@@ -1000,6 +1098,7 @@ export class Level {
     3: 3400, // minefield warning
     4: 3800, // missile-defence warning
     5: 4200, // before the gatekeeper door
+    6: 5600, // into the rock throat
   };
 
   /** Formations launched so far this stage (for the debug overlay). */

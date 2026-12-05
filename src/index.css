@@ -131,3 +131,8 @@ html, body, #root {
 .px-range:focus-visible { outline: 2px solid #fde047; outline-offset: 2px; }
 
 .reduced-flash .px-blink { animation-duration: 1.6s; }
+
+/* Stage 6 alarm: red light pulsing in from the screen edges. */
+@keyframes px-alarm { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.85; } }
+.px-alarm { box-shadow: inset 0 0 6em rgba(255, 30, 20, 0.55); animation: px-alarm 0.9s ease-in-out infinite; }
+.reduced-flash .px-alarm { animation: none; opacity: 0.35; }

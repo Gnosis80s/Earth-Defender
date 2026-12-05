@@ -110,7 +110,7 @@ export function HighScoreTable({ highlight = -1, compact = false }: { highlight?
           <span className={RANK_COLOURS[i] ?? 'text-slate-400'}>{(i + 1).toString().padStart(2, '0')}</span>
           <span className="text-white whitespace-pre">{e ? e.name : '---'}</span>
           <span className="text-right text-amber-200">{e ? e.score.toString().padStart(9, '0') : '000000000'}</span>
-          <span className="text-center text-cyan-300">{e ? (e.stage > 5 ? 'ALL' : e.stage) : '-'}</span>
+          <span className="text-center text-cyan-300">{e ? (e.stage > 6 ? 'ALL' : e.stage) : '-'}</span>
           <span className="text-slate-400 text-[7px] self-center">{e ? DIFFICULTIES[e.difficulty]?.label.slice(0, 4) + (e.hardcore ? '+' : '') : ''}</span>
         </div>
       ))}

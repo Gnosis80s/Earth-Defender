@@ -572,4 +572,47 @@ export class SoundManager {
     noiseSource.start(t);
     noiseSource.stop(t + 1.5);
   }
+  /** Self-destruct klaxon: a rising two-tone whoop, `repeats` times. */
+  static playAlarm(repeats = 3) {
+    if (!this.audioCtx || !this.sfxGain) return;
+    const ctx = this.audioCtx;
+    const t0 = ctx.currentTime;
+    for (let k = 0; k < repeats; k++) {
+      const t = t0 + k * 0.7;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(420, t);
+      osc.frequency.exponentialRampToValueAtTime(880, t + 0.5);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1800;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.22, t + 0.04);
+      gain.gain.setValueAtTime(0.22, t + 0.45);
+      gain.gain.linearRampToValueAtTime(0, t + 0.6);
+      osc.connect(filter).connect(gain).connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.62);
+    }
+  }
+
+  /** Low rumble of the base coming apart (collapses, flame surges). */
+  static playRumble(duration = 1.2, level = 0.9) {
+    if (!this.audioCtx || !this.sfxGain) return;
+    const ctx = this.audioCtx;
+    const t = ctx.currentTime;
+    const noise = this.createNoiseSource(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(220, t);
+    filter.frequency.exponentialRampToValueAtTime(70, t + duration);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(level, t + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + duration);
+    noise.connect(filter).connect(gain).connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + duration + 0.05);
+  }
 }

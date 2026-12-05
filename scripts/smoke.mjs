@@ -100,7 +100,7 @@ const PAGE_HARNESS = String.raw`
       const issues = [];
       const LIMIT = 900; // sim seconds for the whole stage
       let t = 0, steps = 0, bossAt = null, bossDone = null, advancedAt = null;
-      let maxEnemies = 0, maxBullets = 0, offscreen = 0, earthClash = null, stepMs = 0;
+      let maxEnemies = 0, maxBullets = 0, offscreen = 0, earthClash = null, stepMs = 0, hazardSteps = 0;
       const startErrors = window.__smokeErrors.length;
 
       while (t < LIMIT) {
@@ -139,7 +139,9 @@ const PAGE_HARNESS = String.raw`
           maxEnemies = Math.max(maxEnemies, G.level.enemies.length);
           maxBullets = Math.max(maxBullets, G.bullets.bullets.length);
           const sx = p.mesh.position.x - G.camera.position.x;
-          const busy = p.isStage1Takeoff || p.isStage4Entry || p.isStage3Exit || p.isHyperspaceJump;
+          const busy = p.isStage1Takeoff || p.isStage4Entry || p.isStage3Exit || p.isHyperspaceJump || p.isScripted;
+          // Stage 6: how often a ship flying this bot's line would be burned or crushed.
+          if (G.escape.active && G.escape.hits(p.mesh.position, G.camera.position.x)) hazardSteps++;
           if (!busy && (sx < -410 || sx > 410 || Math.abs(p.mesh.position.y) > 310)) offscreen++;
 
           // Earth backdrops (stages 3-4) must stay below the HUD text (top ~34px).
@@ -158,10 +160,11 @@ const PAGE_HARNESS = String.raw`
       }
       IM.virtualFire = false; IM.virtualBomb = false; IM.virtualJoy = { x: 0, y: 0 };
 
-      if (bossAt === null) issues.push('boss never spawned');
+      if (stage === 6) { /* no boss: the run ends at the exit shaft */ }
+      else if (bossAt === null) issues.push('boss never spawned');
       else if (bossDone === null) issues.push('boss not defeated in ' + Math.round(t - bossAt) + 's');
       else if (bossDone - bossAt > 180) issues.push('boss fight took ' + Math.round(bossDone - bossAt) + 's');
-      if (advancedAt === null) issues.push(stage < 5 ? 'stage did not advance' : 'no victory');
+      if (advancedAt === null) issues.push(stage < 6 ? 'stage did not advance' : 'no victory');
       if (offscreen > 30) issues.push('player off screen for ' + offscreen + ' steps');
       if (maxEnemies > 120) issues.push('enemy count peaked at ' + maxEnemies);
       if (maxBullets > 600) issues.push('bullet count peaked at ' + maxBullets);
@@ -173,7 +176,7 @@ const PAGE_HARNESS = String.raw`
         stage, issues,
         stageTime: Math.round(advancedAt ?? t),
         bossTime: bossAt !== null && bossDone !== null ? Math.round(bossDone - bossAt) : null,
-        maxEnemies, maxBullets,
+        maxEnemies, maxBullets, hazardSteps,
         avgStepMs: +(stepMs / steps).toFixed(3),
       };
     },
@@ -192,7 +195,8 @@ const PAGE_HARNESS = String.raw`
       G.stopped = true;
       G.player.isStage1Takeoff = false; G.player.isStage4Entry = false;
       G.isReadyPhase = false; G.onReadyChange(false);
-      G.level.distance = G.level.bossDistance - 5;
+      // Stage 6 has no boss: pose in the late tunnel run instead.
+      G.level.distance = stage === 6 ? G.level.bossDistance - 1500 : G.level.bossDistance - 5;
       G.camera.position.x = G.level.distance;
       G.player.mesh.position.set(G.camera.position.x - 250, 0, 0);
       for (let i = 0; i < 60 * 6; i++) { G.player.invulnTimer = 5; G.step(1 / 60); }
@@ -259,14 +263,15 @@ async function main() {
   console.log('▶ harness installed; playing stages\n');
 
   const results = [];
-  for (let stage = 1; stage <= 5; stage++) {
+  for (let stage = 1; stage <= 6; stage++) {
     const t0 = Date.now();
     const r = await cdp.eval(`window.__smoke.runStage(${stage})`);
     r.wallSec = +((Date.now() - t0) / 1000).toFixed(1);
     results.push(r);
     const ok = r.issues.length === 0;
     console.log(`${ok ? '✔' : '✘'} stage ${stage}: ${r.stageTime}s sim, boss ${r.bossTime ?? '-'}s, ` +
-      `peak ${r.maxEnemies} enemies / ${r.maxBullets} bullets, ${r.avgStepMs} ms/step (${r.wallSec}s wall)`);
+      `peak ${r.maxEnemies} enemies / ${r.maxBullets} bullets, ${r.avgStepMs} ms/step (${r.wallSec}s wall)` +
+      (stage === 6 ? `, bot in fire/debris ${r.hazardSteps} steps` : ''));
     for (const i of r.issues) console.log(`    - ${i}`);
 
     if (await cdp.eval('window.__smoke.leaveEndScreen()')) await sleep(1200);
@@ -274,7 +279,7 @@ async function main() {
     await sleep(3800); // let the boss intro and stage-clear cards finish
     await cdp.eval('window.__smoke.render()');
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    writeFileSync(join(OUT, `stage${stage}-boss.png`), Buffer.from(shot.data, 'base64'));
+    writeFileSync(join(OUT, stage === 6 ? 'stage6-escape.png' : `stage${stage}-boss.png`), Buffer.from(shot.data, 'base64'));
   }
 
   const failures = results.filter((r) => r.issues.length);

@@ -6,7 +6,7 @@ import { AchievementManager, Achievement } from './game/AchievementManager';
 import { SoundManager } from './game/SoundManager';
 import { StoryModal } from './components/StoryModal';
 import { TitleMenu } from './components/TitleMenu';
-import { ReadyCard, BossBar, StageClearCard, WarningBanner } from './components/InGameOverlays';
+import { ReadyCard, BossBar, StageClearCard, WarningBanner, EscapeTimer } from './components/InGameOverlays';
 import { Frame, PxButton, PixelWord } from './components/ui/Pixel';
 import { DebugOverlay, RunSummary } from './components/PlaytestPanels';
 import { DIFFICULTIES, DifficultyId } from './game/Difficulty';
@@ -54,6 +54,8 @@ export default function App() {
   const [bossData, setBossData] = useState<{ active: boolean; hp: number; maxHp: number; name: string; isExploding: boolean } | null>(null);
   const [asteroidWarning, setAsteroidWarning] = useState<'field' | 'storm' | 'mines' | null>(null);
   const [missileWarning, setMissileWarning] = useState(false);
+  /** Stage 6 detonation countdown (seconds), or null when not escaping. */
+  const [escapeTimer, setEscapeTimer] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [showReady, setShowReady] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -268,6 +270,7 @@ export default function App() {
     setBossData(null);
     setAsteroidWarning(null);
     setMissileWarning(false);
+    setEscapeTimer(null);
     setClearedStageNotice(null);
     setGameState('menu');
   };
@@ -277,7 +280,7 @@ export default function App() {
     const rank = HighScores.add({
       name,
       score: currentScoreVal.current,
-      stage: gameState === 'victory' ? 6 : stage,
+      stage: gameState === 'victory' ? 7 : stage,
       difficulty,
       hardcore: hardcoreMode,
       bestChain: g?.bestChain ?? 0,
@@ -293,9 +296,9 @@ export default function App() {
     SoundManager.init();
     SoundManager.playBloop();
 
-    const startStageNum = (typeof stageParam === 'number' && stageParam >= 1 && stageParam <= 5)
-      ? stageParam 
-      : (typeof stage === 'number' && stage >= 1 && stage <= 5 ? stage : 1);
+    const startStageNum = (typeof stageParam === 'number' && stageParam >= 1 && stageParam <= 6)
+      ? stageParam
+      : (typeof stage === 'number' && stage >= 1 && stage <= 6 ? stage : 1);
 
     setGameState('playing');
     currentScoreVal.current = 0;
@@ -364,6 +367,7 @@ export default function App() {
       gameRef.current.onBossHpUpdate = setBossData;
       gameRef.current.onAsteroidWarningUpdate = setAsteroidWarning;
       gameRef.current.onMissileWarningUpdate = setMissileWarning;
+      gameRef.current.onEscapeTimer = setEscapeTimer;
       gameRef.current.onStageClear = (cleared) => {
         setClearedStageNotice(cleared);
         setTimeout(() => setClearedStageNotice(null), 3400);
@@ -489,6 +493,9 @@ export default function App() {
             <WarningBanner tone="amber" title="METEOR STORM" sub="ROCKS INCOMING FROM ABOVE" low />
           )}
 
+          {/* Stage 6: detonation countdown and alarm light */}
+          {gameState === 'playing' && escapeTimer !== null && <EscapeTimer seconds={escapeTimer} />}
+
           {/* Missile Defence Warning Overlay */}
           {gameState === 'playing' && missileWarning && (
             <WarningBanner tone="red" title="MISSILE DEFENCE" sub="SURFACE LAUNCHERS DETECTED - EVADE" />
@@ -579,7 +586,7 @@ export default function App() {
             <div className="absolute inset-0 bg-[#020818]/80 flex items-center justify-center z-20 p-6 font-pixel">
               <Frame tone="amber" className="w-full max-w-md px-8 py-8 flex flex-col items-center gap-6">
                 <PixelWord text="EARTH SAVED" style="gold" shear={3} height="clamp(30px, 6vh, 56px)" />
-                <div className="text-[8px] text-cyan-300">THE MOON CORE IS DESTROYED</div>
+                <div className="text-[8px] text-cyan-300">THE MOON BASE IS DESTROYED · WELCOME HOME</div>
                 <div className="w-full flex flex-col gap-3 text-[10px]">
                   <div className="flex justify-between"><span className="text-slate-400">SCORE</span><span className="text-amber-200">{score.toString().padStart(9, '0')}</span></div>
                   <div className="flex justify-between"><span className="text-amber-400">HI-SCORE</span><span className="text-amber-200">{highScore.toString().padStart(9, '0')}</span></div>

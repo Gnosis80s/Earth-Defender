@@ -270,16 +270,26 @@ export const STAGE_WAVES: Record<number, WaveEntry[]> = {
     { formation: 'bioHunters', y: 50, gap: 0.8 },
     { formation: 'bioSnake', y: -100, gap: 2.8 },
   ],
+  // Escape: the base is burning and the hazards are the main threat. Stragglers
+  // from the bio fleet flee down the tunnel with you; thin, spaced-out waves.
+  6: [
+    { formation: 'bioSnake', y: 70, gap: 4.5 },
+    { formation: 'bioHunters', y: -40, gap: 5.0 },
+    { formation: 'bioSnake', y: -80, gap: 4.5 },
+    { formation: 'bioHunters', y: 40, gap: 5.5 },
+    { formation: 'bioSnake', y: 0, gap: 4.0 },
+    { formation: 'bioHunters', y: 0, gap: 5.0 },
+  ],
 };
 
 /** Max regular ships alive before the director waits (asteroids/turrets/sub-bosses excluded). */
-export const STAGE_SHIP_CAP: Record<number, number> = { 1: 11, 2: 12, 3: 13, 4: 11, 5: 13 };
+export const STAGE_SHIP_CAP: Record<number, number> = { 1: 11, 2: 12, 3: 13, 4: 11, 5: 13, 6: 6 };
 
 /**
  * Hit points of regular ships scale with the stage, so a fully powered-up
  * ship still has to work in the late stages. Bio types already start tougher.
  */
-export const STAGE_HP_SCALE: Record<number, number> = { 1: 1.1, 2: 1.45, 3: 1.75, 4: 2.05, 5: 1.65 };
+export const STAGE_HP_SCALE: Record<number, number> = { 1: 1.1, 2: 1.45, 3: 1.75, 4: 2.05, 5: 1.65, 6: 1.3 };
 
 /**
  * Boss (and boss turret) hit points per stage. Tuned by timing fights with a

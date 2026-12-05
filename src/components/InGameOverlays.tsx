@@ -118,7 +118,7 @@ export function StageClearCard({ tally }: { tally: StageTally }) {
             <span className="text-amber-300">TOTAL</span>
             <span className="text-white">+{shownTotal.toLocaleString()}</span>
           </div>
-          {stage < 5 && (
+          {stage < 6 && (
             <div className="w-full flex justify-between font-pixel text-[0.55em]">
               <span className="text-slate-400">NEXT</span>
               <span className="text-cyan-300"><span className="px-blink">▶</span> {stageNo(stage + 1)} {stageName(stage + 1)}</span>
@@ -159,5 +159,28 @@ export function WarningBanner({ title, sub, tone, low = false }: {
       </div>
       <div className="h-[0.5em]" style={stripes} />
     </div>
+  );
+}
+
+/**
+ * Stage 6: the base's detonation countdown, under the score line, with a red
+ * alarm glow pulsing round the edge of the screen.
+ */
+export function EscapeTimer({ seconds }: { seconds: number }) {
+  const mm = Math.floor(seconds / 60).toString().padStart(2, '0');
+  const ss = (seconds % 60).toString().padStart(2, '0');
+  const urgent = seconds <= 10;
+  return (
+    <>
+      <div className="px-alarm absolute inset-0 z-20 pointer-events-none" />
+      <div className="absolute top-[3em] left-1/2 -translate-x-1/2 z-30 pointer-events-none font-pixel">
+        <Frame tone="red" className="px-[1.2em] py-[0.5em] flex flex-col items-center gap-[0.35em]">
+          <div className="text-[0.5em] tracking-[0.2em] text-red-300 px-blink">▲ SELF-DESTRUCT ▲</div>
+          <div className={`text-[1.1em] tracking-[0.1em] ${urgent ? 'text-white px-blink-fast' : 'text-amber-200'}`}>
+            {seconds > 0 ? `T-${mm}:${ss}` : 'GET OUT!'}
+          </div>
+        </Frame>
+      </div>
+    </>
   );
 }

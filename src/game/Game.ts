@@ -16,6 +16,7 @@ import { Difficulty, DifficultyId } from './Difficulty';
 import { Telemetry, DeathCause } from './Telemetry';
 import { Settings } from './Settings';
 import { Music, TrackId } from './Music';
+import { EscapeStage } from './EscapeStage';
 
 /** Result card data for a cleared stage. */
 export interface StageTally {
@@ -77,6 +78,8 @@ export class Game {
   bullets!: BulletManager;
   particles!: ParticleManager;
   level!: Level;
+  /** Stage 6 hazards and the finale (idle on other stages). */
+  escape!: EscapeStage;
   powerups: Powerup[] = [];
   missiles: Missile[] = [];
 
@@ -84,7 +87,7 @@ export class Game {
   score = 0;
   lives = 3;
   currentStage = 1;
-  maxStages = 5;
+  maxStages = 6;
   gameOver = false;
   victory = false;
   weaponUpgradeCooldown = 0;
@@ -137,6 +140,8 @@ export class Game {
   onCheckpoint: () => void = () => {};
   onChainUpdate: (chain: number, multiplier: number) => void = () => {};
   onBossIntro: (name: string) => void = () => {};
+  /** Stage 6 detonation countdown in seconds; null hides it. */
+  onEscapeTimer: (secondsLeft: number | null) => void = () => {};
 
   reset(
     hardcoreMode = false, shipType = 'player', laserColor = 'bulletPlayer', startStage = 1,
@@ -209,6 +214,8 @@ export class Game {
     }
 
     this.level.setStage(startStage);
+    this.escape.reset(startStage === 6);
+    this.onEscapeTimer(null);
     if (fromCheckpoint) this.level.jumpToCheckpoint();
     this.checkpointReached = fromCheckpoint;
     AchievementManager.resetStageHits();
@@ -364,6 +371,7 @@ export class Game {
       this.onBossIntro(name);
     };
     this.player = new Player(this.scene);
+    this.escape = new EscapeStage(this.scene);
 
     // Auto-pause when the player tabs away or the window loses focus.
     document.addEventListener('visibilitychange', () => {
@@ -463,6 +471,7 @@ export class Game {
     }
 
     this.level.update(activeDt, this.particles, this.player);
+    if (this.escape.active) this.escape.update(activeDt, this);
     this.trackProgress();
     this.player.update(activeDt, time, this.camera.position.x, this.bullets, this.particles, this);
     this.bullets.update(activeDt, this.camera.position.x, this.player.mesh.position);
@@ -593,6 +602,10 @@ export class Game {
       // Leaving lunar orbit: a small climb, nose over, and dive for the surface.
       const p = this.player.mesh.position;
       this.player.startStage3Exit(p.x - this.camera.position.x + 90, Math.min(p.y + 30, 230), true);
+    } else if (this.currentStage === 5) {
+      // No jump to hyperspace: the brain's death sets off the base, and the
+      // way out is back down the tunnel (stage 6).
+      this.startSelfDestruct();
     } else {
       this.player.isHyperspaceJump = true;
       this.player.hyperspaceTimer = 0;
@@ -612,6 +625,48 @@ export class Game {
         this.onGameOver(true);
       });
     }
+  }
+
+  /** Stage 5 to 6: alarms, tremors and fire in the walls while the clear card shows. */
+  private startSelfDestruct() {
+    this.scheduler.after(1.2, () => SoundManager.playAlarm(4));
+    for (let i = 0; i < 16; i++) {
+      this.scheduler.after(0.9 + i * 0.32, () => {
+        const camX = this.camera.position.x;
+        const top = Math.random() < 0.5;
+        this.particles.spawnKillBlast(camX - 350 + Math.random() * 720, top ? 196 : -196, 0xff6a20, 60 + Math.random() * 40, 24);
+        this.addScreenShake(4 + i * 0.4, 0.3);
+        if (i % 3 === 0) SoundManager.playExplosion('large', 0.6 + Math.random() * 0.3);
+      });
+    }
+    this.scheduler.after(3.5, () => SoundManager.playRumble(2.0, 1.0));
+  }
+
+  /** Stage 6 finale: the tunnel is gone, and everything in it. */
+  clearForCutscene() {
+    for (const e of this.level.enemies) e.destroy(this.scene);
+    this.level.enemies = [];
+    for (const p of this.powerups) p.destroy(this.scene);
+    this.powerups = [];
+    for (const b of this.bullets.bullets) this.deactivateBullet(b);
+    for (const m of this.missiles) m.destroy(this.scene);
+    this.missiles = [];
+  }
+
+  /** Stage 6: the ship is clear of the tunnel. Tally it (the clear card shows over the flight home). */
+  onEscapeCleared() {
+    Telemetry.stageCleared(this.simTime);
+    this.onStageClear(this.tallyStage());
+  }
+
+  /** Stage 6: home. The game is won. */
+  onEscapeHome() {
+    if (this.victory) return;
+    this.addScore(20000);
+    this.victory = true;
+    Telemetry.endRun(this.simTime, 'victory', this.score);
+    // The ending theme plays on over the victory screen.
+    this.onGameOver(true);
   }
 
   /** Stage-clear bonuses: clear, kill %, no-death. Adds them to the score. */
@@ -639,6 +694,8 @@ export class Game {
     Music.play(`stage${this.currentStage + 1}` as TrackId);
     this.currentStage++;
     this.level.setStage(this.currentStage);
+    this.escape.reset(this.currentStage === 6);
+    this.onEscapeTimer(null);
     this.checkpointReached = false;
     Telemetry.startStage(this.simTime, this.currentStage, false);
     AchievementManager.resetStageHits();
@@ -647,7 +704,9 @@ export class Game {
     this.player.isHyperspaceJump = false;
     this.player.hyperspaceTimer = 0;
     this.player.isStage3Exit = false;
+    this.player.isScripted = false;
     this.player.mesh.rotation.z = 0;
+    this.player.mesh.scale.setScalar(1);
     this.camera.position.x = this.level.distance;
 
     if (this.currentStage === 5) {
@@ -662,7 +721,7 @@ export class Game {
     this.startReadyPhase();
   }
 
-  private clearEnemyBullets() {
+  clearEnemyBullets() {
     for (const b of this.bullets.bullets) {
       if (!b.isPlayer) {
         b.active = false;
@@ -1079,6 +1138,9 @@ export class Game {
       }
     }
 
+    // A cutscene has the ship: it neither collects nor collides.
+    if (this.player.isScripted) return;
+
     // Player vs Powerups
     if (this.player.active) {
       for (const p of this.powerups) {
@@ -1087,6 +1149,12 @@ export class Game {
           this.collectPowerup(p);
         }
       }
+    }
+
+    // Stage 6: fire and falling girders.
+    if (this.escape.active && this.player.active && this.player.invulnTimer <= 0 &&
+        this.escape.hits(this.player.mesh.position, this.camera.position.x)) {
+      this.takePlayerDamage('hazard');
     }
 
     // Player vs Enemies (ramming destroys regular enemies but costs a life/shield)
@@ -1144,7 +1212,8 @@ export class Game {
   }
 
   takePlayerDamage(cause: DeathCause = 'hazard') {
-    if (!this.player.active || this.player.invulnTimer > 0) return;
+    // A cutscene has the ship (the stage 6 finale): nothing can hurt it.
+    if (!this.player.active || this.player.invulnTimer > 0 || this.player.isScripted) return;
 
     AchievementManager.recordHitTaken();
     this.breakChain();
@@ -1226,7 +1295,9 @@ export class Game {
       this.player.addShield();
       this.player.invulnTimer = 3.0;
       this.camera.position.x = this.level.distance;
-      this.player.mesh.position.set(this.camera.position.x - 250, 0, 0);
+      // Stage 6: come back clear of the fire, which falls back to give room.
+      this.player.mesh.position.set(this.camera.position.x - (this.escape.active ? 160 : 250), 0, 0);
+      if (this.escape.active) this.escape.onPlayerRespawn();
     }
   }
 
