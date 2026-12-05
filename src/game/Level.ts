@@ -942,7 +942,7 @@ export class Level {
         } else if (this.minefieldActive) {
           this.mineSpawnTimer -= dt;
           if (this.mineSpawnTimer <= 0) {
-            this.mineSpawnTimer = 0.7 + Math.random() * 0.45;
+            this.mineSpawnTimer = 0.55 + Math.random() * 0.35;
             const y = (Math.random() - 0.5) * 480;
             this.enemies.push(new Enemy(this.scene, 'solar_mine', camX + 480, y, 'straight'));
           }

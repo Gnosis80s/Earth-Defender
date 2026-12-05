@@ -796,11 +796,18 @@ export class Game {
 
   tryDropPowerup(x: number, y: number, isHeavy: boolean, forceTypes?: PowerupType[]) {
     if (forceTypes) {
-      forceTypes.forEach((type, index) => {
-        const offsetY = (index - (forceTypes.length - 1) / 2) * 32;
-        const p = new Powerup(this.scene, type, x + (index % 2) * 15, y + offsetY);
-        this.powerups.push(p);
-      });
+      // Guaranteed drops (sub-bosses, gold asteroids) give exactly one powerup,
+      // picked from the offered types the player can still use.
+      const useful = forceTypes.filter((t) =>
+        (t === 'S' && !this.player.hasShield) ||
+        (t === 'D' && this.player.drones.length < 2) ||
+        (t === 'P' && this.player.weaponLevel < 3) ||
+        (t === 'M' && this.player.missileCount < 6) ||
+        (t === 'U' && this.player.missileLevel < 2));
+      const pool = useful.length > 0 ? useful : forceTypes;
+      if (pool.length > 0) {
+        this.powerups.push(new Powerup(this.scene, pool[Math.floor(Math.random() * pool.length)], x, y));
+      }
       return;
     }
 
