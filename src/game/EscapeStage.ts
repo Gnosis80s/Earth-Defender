@@ -198,7 +198,16 @@ interface Girder {
   /** Seconds of warning (dust and sparks at the ceiling) before it drops. */
   warn: number;
   mesh: THREE.Mesh;
+  /** Shots it can take before it breaks apart. */
+  hp: number;
+  /** Seconds left on the hit tint. */
+  hitFlash: number;
 }
+
+/** Girder toughness: a couple of seconds of fire at the base weapon. */
+const GIRDER_HP = 8;
+/** Falling ceiling rocks are weakened chunks: quick to shoot apart. */
+const ROCK_HP = { small: 7, chunk: 3 };
 
 /** Seconds into the surface scene when the ship reaches Earth. */
 const FLIGHT_END = 8.0;
@@ -675,7 +684,7 @@ export class EscapeStage {
     mesh.position.set(x, CEIL_Y + 14, 1);
     mesh.visible = false;
     this.scene.add(mesh);
-    this.girders.push({ x, y: CEIL_Y + 14, vy: 0, rot, spin: (Math.random() - 0.5) * 1.6, warn: 0.8, mesh });
+    this.girders.push({ x, y: CEIL_Y + 14, vy: 0, rot, spin: (Math.random() - 0.5) * 1.6, warn: 0.8, mesh, hp: GIRDER_HP, hitFlash: 0 });
     SoundManager.playRumble(0.7, 0.4);
   }
 
@@ -690,6 +699,10 @@ export class EscapeStage {
         if (Math.random() < 0.3) particles.spawnSmoke(g.x + (Math.random() - 0.5) * 60, CEIL_Y - 4);
         if (g.warn <= 0) g.mesh.visible = true;
         continue;
+      }
+      if (g.hitFlash > 0) {
+        g.hitFlash -= dt;
+        (g.mesh.material as THREE.MeshBasicMaterial).color.setHex(g.hitFlash > 0 ? 0xffb080 : 0xffffff);
       }
       g.vy -= 620 * dt;
       g.y += g.vy * dt;
@@ -708,6 +721,37 @@ export class EscapeStage {
     }
   }
 
+  /**
+   * A player shot at `p` (radius `r`) against the falling girders. Returns
+   * 'destroyed' if it broke one apart, 'hit' if it only damaged one, or null.
+   */
+  shootDebris(p: THREE.Vector3, r: number, damage: number, particles: ParticleManager): 'hit' | 'destroyed' | null {
+    if (this.phase !== 'run') return null;
+    for (let i = 0; i < this.girders.length; i++) {
+      const g = this.girders[i];
+      if (g.warn > 0) continue;
+      const c = Math.cos(g.rot), s = Math.sin(g.rot);
+      const dx = p.x - g.x, dy = p.y - g.y;
+      const u = Math.max(-GIRDER_HALF - 4, Math.min(GIRDER_HALF + 4, dx * c + dy * s));
+      const ex = dx - u * c, ey = dy - u * s;
+      const reach = GIRDER_R + r + 3;
+      if (ex * ex + ey * ey > reach * reach) continue;
+      g.hp -= damage;
+      g.hitFlash = 0.06;
+      particles.spawnSparks(p.x, p.y, Math.PI, 0xffd080, 3);
+      if (g.hp > 0) return 'hit';
+      // Breaks in two: a burst at each torn end and one in the middle.
+      for (const k of [-1, 0, 1]) {
+        particles.spawnKillBlast(g.x + c * k * 40, g.y + s * k * 40, 0xffa040, 46, 18);
+      }
+      particles.spawnSparks(g.x, g.y, Math.PI / 2, 0xffe080, 12);
+      this.disposeGirder(g);
+      this.girders.splice(i, 1);
+      return 'destroyed';
+    }
+    return null;
+  }
+
   private disposeGirder(g: Girder) {
     this.scene.remove(g.mesh);
     g.mesh.geometry.dispose();
@@ -716,7 +760,9 @@ export class EscapeStage {
 
   /** A chunk of the ceiling: an ordinary rock, so it can be shot. */
   private dropRock(level: Level, x: number, particles: ParticleManager) {
-    const rock = new Enemy(this.scene, Math.random() < 0.35 ? 'asteroid_small' : 'asteroid_chunk', x, CEIL_Y - 6, 'straight');
+    const small = Math.random() < 0.35;
+    const rock = new Enemy(this.scene, small ? 'asteroid_small' : 'asteroid_chunk', x, CEIL_Y - 6, 'straight');
+    rock.hp = rock.maxHp = small ? ROCK_HP.small : ROCK_HP.chunk;
     rock.gravity = 330;
     rock.launch((Math.random() - 0.5) * 50, -30 - Math.random() * 40);
     level.enemies.push(rock);

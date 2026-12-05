@@ -657,6 +657,13 @@ export class Game {
     this.missiles = [];
   }
 
+  /** Stage 6: a falling girder was shot apart. */
+  private onDebrisDestroyed() {
+    this.addScore(150);
+    this.addScreenShake(3, 0.15);
+    SoundManager.playExplosion('medium', 0.85);
+  }
+
   /** Stage 6 Warden fight: reuse the boss name card and health bar. */
   onSubBossIntro(name: string) {
     this.onBossIntro(name);
@@ -1106,6 +1113,17 @@ export class Game {
         continue;
       }
 
+      if (this.escape.active) {
+        const d = this.escape.shootDebris(pos, m.radius, m.damage, this.particles);
+        if (d) {
+          m.active = false;
+          this.particles.spawnExplosion(pos.x, pos.y, 0xff4400, 18);
+          SoundManager.playMissileImpact(m.missileLevel >= 2);
+          if (d === 'destroyed') this.onDebrisDestroyed();
+          continue;
+        }
+      }
+
       const e = this.findEnemyHit(pos, m.radius, minScreenX, maxScreenX);
       if (e) {
         m.active = false;
@@ -1132,6 +1150,15 @@ export class Game {
         if (turretMissiles.length > 0 && this.interceptTurretMissile(turretMissiles, pos, 6, 16)) {
           this.deactivateBullet(b);
           continue;
+        }
+
+        if (this.escape.active) {
+          const d = this.escape.shootDebris(pos, 4, b.damage, this.particles);
+          if (d) {
+            this.deactivateBullet(b);
+            if (d === 'destroyed') this.onDebrisDestroyed();
+            continue;
+          }
         }
 
         const e = this.findEnemyHit(pos, 4, minScreenX, maxScreenX);
