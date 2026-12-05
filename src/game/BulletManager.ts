@@ -60,6 +60,13 @@ export class BulletManager {
       alphaTest: 0.05,
       blending: THREE.AdditiveBlending 
     });
+    this.playerMaterials['bulletPlayer_gold'] = new THREE.MeshBasicMaterial({
+      map: AssetManager.getTexture('bulletPlayer_gold'),
+      transparent: true,
+      depthWrite: false,
+      alphaTest: 0.05,
+      blending: THREE.AdditiveBlending
+    });
     
     // Enemy shots use normal (not additive) blending so their dark outline
     // survives and they read clearly against stars, explosions and bright

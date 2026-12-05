@@ -142,6 +142,13 @@ export class AchievementManager {
       description: 'Locate and destroy the rare Golden Asteroid in deep space',
       icon: '✨',
       unlocked: false
+    },
+    earth_saved: {
+      id: 'earth_saved',
+      title: 'Earth Saved',
+      description: 'Escape the Moon base and fly home (unlocks the Solar Gold beam)',
+      icon: '🌍',
+      unlocked: false
     }
   };
 
@@ -306,6 +313,14 @@ export class AchievementManager {
 
   public static recordHitTaken() {
     this.stats.stageHitsTaken++;
+  }
+
+  /** The game was won. Returns true the first time. */
+  public static recordGameCleared(): boolean {
+    const first = !this.achievements.earth_saved.unlocked;
+    this.unlock('earth_saved');
+    this.save();
+    return first;
   }
 
   public static recordGoldenAsteroidDestroyed() {

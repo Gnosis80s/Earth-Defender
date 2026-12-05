@@ -136,3 +136,6 @@ html, body, #root {
 @keyframes px-alarm { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.85; } }
 .px-alarm { box-shadow: inset 0 0 6em rgba(255, 30, 20, 0.55); animation: px-alarm 0.9s ease-in-out infinite; }
 .reduced-flash .px-alarm { animation: none; opacity: 0.35; }
+
+/* Ending credits: the block rises from below the screen until it is gone off the top. */
+@keyframes px-credits { from { top: 100%; transform: translateY(0); } to { top: 0%; transform: translateY(-100%); } }

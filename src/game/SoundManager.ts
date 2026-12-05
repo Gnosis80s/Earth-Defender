@@ -573,6 +573,170 @@ export class SoundManager {
     noiseSource.stop(t + 1.5);
   }
   /** Self-destruct klaxon: a rising two-tone whoop, `repeats` times. */
+  /**
+   * A heavy blast door: the lock bolts clank, a pneumatic hiss vents, and a
+   * servo grinds for as long as the leaves travel (`seconds`). Closing ends
+   * in a deep slam instead of the hiss.
+   */
+  static playDoor(opening: boolean, seconds = 1.3) {
+    if (!this.audioCtx || !this.sfxGain) return;
+    const ctx = this.audioCtx;
+    const t = ctx.currentTime;
+    const dur = Math.max(0.35, Math.min(2.5, seconds));
+    const out = this.sfxGain;
+
+    // Bolts: two metallic clanks.
+    for (let k = 0; k < 2; k++) {
+      const tk = t + k * 0.09;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(opening ? 620 - k * 140 : 300 + k * 120, tk);
+      osc.frequency.exponentialRampToValueAtTime(90, tk + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.22, tk);
+      g.gain.exponentialRampToValueAtTime(0.005, tk + 0.09);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1400;
+      bp.Q.value = 3;
+      osc.connect(bp).connect(g).connect(out);
+      osc.start(tk);
+      osc.stop(tk + 0.1);
+    }
+
+    // Servo: a low, rough motor tone that sags as it slows.
+    const servo = ctx.createOscillator();
+    servo.type = 'sawtooth';
+    servo.frequency.setValueAtTime(opening ? 70 : 85, t + 0.12);
+    servo.frequency.linearRampToValueAtTime(opening ? 52 : 60, t + 0.12 + dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 380;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0, t + 0.12);
+    sg.gain.linearRampToValueAtTime(0.16, t + 0.25);
+    sg.gain.setValueAtTime(0.16, t + dur - 0.05);
+    sg.gain.linearRampToValueAtTime(0, t + 0.12 + dur);
+    servo.connect(lp).connect(sg).connect(out);
+    servo.start(t + 0.12);
+    servo.stop(t + 0.15 + dur);
+
+    if (opening) {
+      // Pneumatic hiss as the seal breaks.
+      const n = this.createNoiseSource(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2200;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0, t + 0.08);
+      ng.gain.linearRampToValueAtTime(0.28, t + 0.14);
+      ng.gain.exponentialRampToValueAtTime(0.005, t + 0.14 + Math.min(1.1, dur));
+      n.connect(hp).connect(ng).connect(out);
+      n.start(t + 0.08, Math.random());
+      n.stop(t + 0.2 + Math.min(1.1, dur));
+    } else {
+      // Slam when the leaves meet.
+      const ts = t + 0.12 + dur;
+      const boom = ctx.createOscillator();
+      boom.type = 'sine';
+      boom.frequency.setValueAtTime(110, ts);
+      boom.frequency.exponentialRampToValueAtTime(30, ts + 0.4);
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.7, ts);
+      bg.gain.exponentialRampToValueAtTime(0.005, ts + 0.45);
+      boom.connect(bg).connect(out);
+      boom.start(ts);
+      boom.stop(ts + 0.5);
+    }
+  }
+
+  /** Self-destruct countdown pip: higher and doubled for the last three. */
+  static playCountdownBeep(secondsLeft: number) {
+    if (!this.audioCtx || !this.sfxGain) return;
+    const ctx = this.audioCtx;
+    const t = ctx.currentTime;
+    const urgent = secondsLeft <= 3;
+    for (let k = 0; k < (urgent ? 2 : 1); k++) {
+      const tk = t + k * 0.12;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = urgent ? 1320 : 990;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, tk);
+      g.gain.linearRampToValueAtTime(0.13, tk + 0.005);
+      g.gain.setValueAtTime(0.13, tk + 0.07);
+      g.gain.linearRampToValueAtTime(0, tk + 0.09);
+      osc.connect(g).connect(this.sfxGain);
+      osc.start(tk);
+      osc.stop(tk + 0.1);
+    }
+  }
+
+  /**
+   * A thick bubble rising in a specimen vat: a sine that slides up and
+   * pops. Quiet: it's room tone, not an event.
+   */
+  static playVatBubble(level = 0.06) {
+    if (!this.audioCtx || !this.sfxGain) return;
+    const ctx = this.audioCtx;
+    const t = ctx.currentTime;
+    const f0 = 140 + Math.random() * 160;
+    const dur = 0.07 + Math.random() * 0.06;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (2.2 + Math.random()), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(level, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(g).connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  private static lastImpactAt = 0;
+
+  /**
+   * A small, crisp pop for a player missile striking a target. A full salvo
+   * lands together, so hits within 45 ms share one sound (a little louder).
+   */
+  static playMissileImpact(heavy = false) {
+    if (!this.audioCtx || !this.sfxGain) return;
+    const ctx = this.audioCtx;
+    const t = ctx.currentTime;
+    if (t - this.lastImpactAt < 0.045) return;
+    this.lastImpactAt = t;
+    const dur = (heavy ? 0.26 : 0.18) * (0.9 + Math.random() * 0.2);
+    const pitch = 0.9 + Math.random() * 0.2;
+
+    // Crackle: band-passed noise that drops in pitch.
+    const noise = this.createNoiseSource(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(2600 * pitch, t);
+    bp.frequency.exponentialRampToValueAtTime(320 * pitch, t + dur);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(heavy ? 0.6 : 0.45, t);
+    ng.gain.exponentialRampToValueAtTime(0.005, t + dur);
+    noise.connect(bp).connect(ng).connect(this.sfxGain);
+    noise.start(t, Math.random() * 1.5);
+    noise.stop(t + dur + 0.02);
+
+    // Punch: a short downward thump under it.
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime((heavy ? 190 : 260) * pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(45, t + dur * 0.7);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(heavy ? 0.55 : 0.4, t);
+    og.gain.exponentialRampToValueAtTime(0.005, t + dur * 0.7);
+    osc.connect(og).connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + dur);
+  }
+
   static playAlarm(repeats = 3) {
     if (!this.audioCtx || !this.sfxGain) return;
     const ctx = this.audioCtx;

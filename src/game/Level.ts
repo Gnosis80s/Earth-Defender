@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SoundManager } from './SoundManager';
 import { EARTH_FROM_MOON_SIZE } from './art/Stage4Art';
 import { AssetManager } from './AssetManager';
 import { Enemy } from './entities/Enemy';
@@ -105,6 +106,7 @@ export class Level {
 
   /** Stage 6: the camera stops at the exit shaft while the cutscene plays. */
   holdCamera = false;
+  private vatBubbleTimer = 0;
   /** Stage 6 finale: out of the tunnel and over the lunar surface. */
   escapeSurface = false;
 
@@ -564,7 +566,7 @@ export class Level {
   }
 
   /** Stages 5 and 6 (until the finale) are underground: no sky. */
-  private get inTunnel(): boolean {
+  get inTunnel(): boolean {
     return this.currentStage === 5 || (this.currentStage === 6 && !this.escapeSurface);
   }
 
@@ -950,6 +952,15 @@ export class Level {
     if (this.currentStage === 4 && !this.bossDefeated) {
       if (!this.blastDoor && this.distance >= 6800) {
         this.blastDoor = new BlastDoor(this.scene, 8600, 'horizontal');
+      }
+    }
+
+    // Stage 5 factory: the specimen vats bubble away in the background.
+    if (this.currentStage === 5 && this.distance > 5000 && !this.bossDefeated) {
+      this.vatBubbleTimer -= dt;
+      if (this.vatBubbleTimer <= 0) {
+        this.vatBubbleTimer = 0.35 + Math.random() * 1.1;
+        SoundManager.playVatBubble(0.03 + Math.random() * 0.04);
       }
     }
 

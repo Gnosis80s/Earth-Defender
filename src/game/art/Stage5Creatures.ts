@@ -6,7 +6,7 @@
  * Enemies face -x (they fly at the player). Light comes from the corridor
  * in front and above, so lit edges face up-left.
  */
-import { paint, rect, circle, ellipse, Shape } from './Stage3Art';
+import { paint, rect, circle, ellipse, octagon, Shape } from './Stage3Art';
 import { clamp01, fbm3, ridged2p, bayer, RGB, hex, mix, rampDither, newCanvas, put } from './PixelArt';
 
 type V3 = [number, number, number];
@@ -103,6 +103,44 @@ export function drawGatekeeper(): HTMLCanvasElement {
   ];
   const c = paint(110, 110, s, opts(311));
   return lens(c, 55 - 6, 55, 8, -1, 0, RED_LENS);
+}
+
+/**
+ * Shaft Warden (128): the base's last security unit, scorched by the fire.
+ * A heavy octagonal core on a thruster block, gun pods above and below on
+ * steel arms, armour cheeks and a red sensor lens up front.
+ */
+export function drawWarden(): HTMLCanvasElement {
+  const s: Shape[] = [
+    rect(44, 0, 12, 30, 'steel', 3),                                          // thruster block
+    rect(54, 16, 6, 8, 'dark', 2), rect(54, -16, 6, 8, 'dark', 2),             // nozzles
+    rect(22, 36, 6, 14, 'steel', 2), rect(22, -36, 6, 14, 'steel', 2),         // pod arms
+    ellipse(4, 48, 26, 10, 'steel', 4), ellipse(4, -48, 26, 10, 'steel', 4),   // gun pods
+    rect(-26, 48, 10, 3.5, 'dark', 1), rect(-26, -48, 10, 3.5, 'dark', 1),     // pod barrels
+    rect(-24, 48, 8, 2, 'steel', 1), rect(-24, -48, 8, 2, 'steel', 1),
+    octagon(8, 0, 38, 'steel', 8),                                             // core
+    rect(8, 0, 30, 3, 'dark', 1),
+    ellipse(-12, 20, 22, 9, 'steel', 4), ellipse(-12, -20, 22, 9, 'steel', 4), // armour cheeks
+    rect(-34, 8, 10, 3, 'dark', 1), rect(-34, -8, 10, 3, 'dark', 1),           // chin guns
+    circle(-20, 0, 15, 'steel', 4),
+    circle(-20, 0, 11, 'dark', 2),
+  ];
+  const c = paint(128, 128, s, { ...opts(331), scorch: 0.45 });
+  lens(c, 64 - 20, 64, 9, -1, 0, RED_LENS);
+  // Hot vents along the core seam.
+  const ctx = c.getContext('2d')!;
+  const img = ctx.getImageData(0, 0, 128, 128);
+  const HOT: RGB[] = ['#3a0c02', '#8a2606', '#e0620e', '#ffb340', '#fff0b0'].map(hex);
+  for (let k = 0; k < 4; k++) {
+    const x0 = 64 + 14 + k * 7;
+    for (let j = 64 - 22; j <= 64 + 22; j++) {
+      if (Math.abs(j - 64) < 4) continue;
+      const v = 1 - Math.abs(j - 64) / 26;
+      put(img.data, 128, x0, j, rampDither(HOT, 0.25 + v * 0.65, x0, j));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
 }
 
 /**

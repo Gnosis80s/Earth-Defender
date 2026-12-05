@@ -479,16 +479,33 @@ export class Player extends Entity {
     this.mesh.position.x += this.vx * dt;
     this.mesh.position.y += this.vy * dt;
 
-    // Constrain to screen (left third roughly)
-    const isCavernStage = game && game.level && game.level.currentStage === 5;
+    // Constrain to the whole visible playfield (tunnel stages: between the rock).
+    const isCavernStage = !!game?.level?.inTunnel;
     const paddingX = 35;
     const minX = cameraX - 400 + paddingX;
-    const maxX = cameraX + 100 - paddingX;
+    const maxX = cameraX + 400 - paddingX;
     const minY = isCavernStage ? -154 : -300 + 35;
     const maxY = isCavernStage ? 154 : 300 - 35;
 
     if (this.mesh.position.x < minX) this.mesh.position.x = minX;
     if (this.mesh.position.x > maxX) this.mesh.position.x = maxX;
+
+    // Boss and sub-boss fights keep the ship in front of the guns: no
+    // slipping in behind a boss where its forward fire can't reach. The ship
+    // is eased back (not snapped) when a fight starts.
+    let fightWall = Infinity;
+    const level = game?.level;
+    if (level?.bossActive && level.boss?.active) fightWall = cameraX + 130;
+    if (level?.enemies) {
+      for (const e of level.enemies) {
+        if (e.active && !e.isExploding && e.type.startsWith('subboss')) {
+          fightWall = Math.min(fightWall, e.mesh.position.x - e.radius - 24);
+        }
+      }
+    }
+    if (this.mesh.position.x > fightWall) {
+      this.mesh.position.x -= Math.min(this.mesh.position.x - fightWall, 420 * dt);
+    }
     if (this.mesh.position.y < minY) this.mesh.position.y = minY;
     if (this.mesh.position.y > maxY) this.mesh.position.y = maxY;
 

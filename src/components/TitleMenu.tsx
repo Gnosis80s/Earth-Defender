@@ -11,10 +11,11 @@ import { drawEarth } from '../game/art/Stage4Art';
 import { STAGES, stageNo } from '../game/stages';
 import { hash, bayer } from '../game/art/PixelArt';
 import { DIFFICULTIES, DifficultyId } from '../game/Difficulty';
+import { useGamepadPress } from './useGamepadPress';
 
 export interface Unlocks {
   stealth: boolean; dreadnought: boolean; goldenShip: boolean;
-  laserGreen: boolean; laserPurple: boolean; laserRed: boolean; hardcore: boolean;
+  laserGreen: boolean; laserPurple: boolean; laserRed: boolean; laserGold: boolean; hardcore: boolean;
 }
 
 interface Props {
@@ -49,6 +50,7 @@ const BEAMS = [
   { id: 'bulletPlayer_green', name: 'PLASMA GREEN', unlock: 'laserGreen' as const, hint: 'DESTROY 1,000 ENEMIES' },
   { id: 'bulletPlayer_purple', name: 'ANTIMATTER', unlock: 'laserPurple' as const, hint: 'SCORE 500,000' },
   { id: 'bulletPlayer_red', name: 'CRIMSON', unlock: 'laserRed' as const, hint: 'DEFEAT A BOSS' },
+  { id: 'bulletPlayer_gold', name: 'SOLAR GOLD', unlock: 'laserGold' as const, hint: 'SAVE THE EARTH' },
 ];
 
 const POWERUPS: { type: PowerupType; name: string }[] = [
@@ -65,7 +67,7 @@ function spriteUrl(name: string): string | null {
 }
 
 /** Static dithered starfield for the title backdrop. */
-function drawStars(w = 480, h = 300): string {
+export function drawStars(w = 480, h = 300): string {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d')!;
@@ -122,6 +124,13 @@ export function TitleMenu(p: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [stage, p]);
 
+  // Gamepad: A or Start launches, D-pad / stick up and down pick the stage.
+  useGamepadPress((b) => {
+    if (b === 0 || b === 9) p.onStart(stage);
+    else if (b === 12) setStage((s) => Math.max(1, s - 1));
+    else if (b === 13) setStage((s) => Math.min(STAGES.length, s + 1));
+  }, !p.modalOpen);
+
   const locked = (u: keyof Unlocks | null) => (u ? !p.unlocks[u] : false);
 
   return (
@@ -152,7 +161,7 @@ export function TitleMenu(p: Props) {
           <div className="flex flex-col gap-4">
             <PxButton tone="amber" onClick={() => p.onStart(stage)} className="w-full py-5 text-base sm:text-lg text-amber-200">
               <span className="block">START MISSION</span>
-              <span className="block mt-2 text-[9px] text-amber-400/90 px-blink">PRESS ENTER · STAGE {stageNo(stage)}</span>
+              <span className="block mt-2 text-[9px] text-amber-400/90 px-blink">PRESS ENTER / A · STAGE {stageNo(stage)}</span>
             </PxButton>
             <div className="grid grid-cols-2 gap-3">
               <PxButton onClick={p.onStory} className="py-3 text-[10px] text-sky-200">STORY</PxButton>
@@ -218,7 +227,7 @@ export function TitleMenu(p: Props) {
               </div>
 
               <div className="text-[9px] text-cyan-400 mt-4 mb-2 px-1">BEAM</div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-5 gap-2">
                 {BEAMS.map((b) => {
                   const isLocked = locked(b.unlock);
                   return (

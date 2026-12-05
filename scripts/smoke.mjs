@@ -85,7 +85,7 @@ const PAGE_HARNESS = String.raw`
 
   // Start a run through the real UI path (registers all the React callbacks).
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
-  for (let i = 0; i < 50 && !window.__game; i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 300 && !window.__game; i++) await new Promise((r) => setTimeout(r, 100));
   const G = window.__game;
   if (!G) throw new Error('Game did not start (window.__game missing)');
 
@@ -121,9 +121,28 @@ const PAGE_HARNESS = String.raw`
             }
             if (best) ty = best.mesh.position.y;
           }
+          let tx = camX - 250;
+          const esc = G.escape;
+          if (esc.active && !p.isScripted) {
+            // Stage 6: keep ahead of the fire, then pick the nearest safe
+            // line to the target height (clear of vents, jets and girders).
+            tx = Math.max(tx, camX + esc.flameFront + 120);
+            const px = p.mesh.position.x;
+            let bestY = null, bestCost = 1e9;
+            for (let y = -150; y <= 150; y += 10) {
+              if (esc.threatened(tx, y, camX) || esc.threatened(px, y, camX)) continue;
+              // Prefer lines reachable without crossing a threat.
+              let blocked = false;
+              const y0 = p.mesh.position.y;
+              for (let k = 1; k <= 4 && !blocked; k++) blocked = esc.threatened(px, y0 + (y - y0) * k / 4, camX);
+              const cost = Math.abs(y - ty) + (blocked ? 400 : 0);
+              if (cost < bestCost) { bestCost = cost; bestY = y; }
+            }
+            if (bestY !== null) ty = bestY;
+          }
           const dy = ty - p.mesh.position.y;
           IM.virtualJoy = {
-            x: Math.max(-1, Math.min(1, (camX - 250 - p.mesh.position.x) / 60)),
+            x: Math.max(-1, Math.min(1, (tx - p.mesh.position.x) / 60)),
             y: -Math.max(-1, Math.min(1, dy / 40)), // joystick Y is screen-down
           };
           IM.virtualFire = true;
@@ -134,8 +153,8 @@ const PAGE_HARNESS = String.raw`
           stepMs += performance.now() - s0;
           t += 1 / 60; steps++;
 
-          if (G.level.bossActive && bossAt === null) bossAt = t;
-          if (G.level.bossDefeated && bossDone === null) bossDone = t;
+          if ((G.level.bossActive || G.escape.wardenState === 'fight') && bossAt === null) bossAt = t;
+          if ((G.level.bossDefeated || G.escape.wardenState === 'done') && bossDone === null) bossDone = t;
           maxEnemies = Math.max(maxEnemies, G.level.enemies.length);
           maxBullets = Math.max(maxBullets, G.bullets.bullets.length);
           const sx = p.mesh.position.x - G.camera.position.x;
@@ -160,8 +179,7 @@ const PAGE_HARNESS = String.raw`
       }
       IM.virtualFire = false; IM.virtualBomb = false; IM.virtualJoy = { x: 0, y: 0 };
 
-      if (stage === 6) { /* no boss: the run ends at the exit shaft */ }
-      else if (bossAt === null) issues.push('boss never spawned');
+      if (bossAt === null) issues.push(stage === 6 ? 'warden never spawned' : 'boss never spawned');
       else if (bossDone === null) issues.push('boss not defeated in ' + Math.round(t - bossAt) + 's');
       else if (bossDone - bossAt > 180) issues.push('boss fight took ' + Math.round(bossDone - bossAt) + 's');
       if (advancedAt === null) issues.push(stage < 6 ? 'stage did not advance' : 'no victory');
@@ -183,6 +201,7 @@ const PAGE_HARNESS = String.raw`
     /** Leave any end screen through the real UI so React overlays clear. */
     leaveEndScreen() {
       const btn = (label) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+      btn('SKIP')?.click(); // skip the ending credits
       btn('ENTER')?.click(); // submit high-score initials if asked
       if (!btn('TITLE') && !btn('ENTER')) return false;
       setTimeout(() => btn('TITLE')?.click(), 100);
@@ -195,8 +214,8 @@ const PAGE_HARNESS = String.raw`
       G.stopped = true;
       G.player.isStage1Takeoff = false; G.player.isStage4Entry = false;
       G.isReadyPhase = false; G.onReadyChange(false);
-      // Stage 6 has no boss: pose in the late tunnel run instead.
-      G.level.distance = stage === 6 ? G.level.bossDistance - 1500 : G.level.bossDistance - 5;
+      // Stage 6: pose just before the Shaft Warden holds the exit.
+      G.level.distance = stage === 6 ? G.level.bossDistance - 160 : G.level.bossDistance - 5;
       G.camera.position.x = G.level.distance;
       G.player.mesh.position.set(G.camera.position.x - 250, 0, 0);
       for (let i = 0; i < 60 * 6; i++) { G.player.invulnTimer = 5; G.step(1 / 60); }
@@ -268,6 +287,7 @@ async function main() {
     const r = await cdp.eval(`window.__smoke.runStage(${stage})`);
     r.wallSec = +((Date.now() - t0) / 1000).toFixed(1);
     results.push(r);
+    if (stage === 6 && r.hazardSteps > 120) r.issues.push('pilot in fire/debris for ' + r.hazardSteps + ' steps');
     const ok = r.issues.length === 0;
     console.log(`${ok ? '✔' : '✘'} stage ${stage}: ${r.stageTime}s sim, boss ${r.bossTime ?? '-'}s, ` +
       `peak ${r.maxEnemies} enemies / ${r.maxBullets} bullets, ${r.avgStepMs} ms/step (${r.wallSec}s wall)` +
@@ -279,7 +299,7 @@ async function main() {
     await sleep(3800); // let the boss intro and stage-clear cards finish
     await cdp.eval('window.__smoke.render()');
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    writeFileSync(join(OUT, stage === 6 ? 'stage6-escape.png' : `stage${stage}-boss.png`), Buffer.from(shot.data, 'base64'));
+    writeFileSync(join(OUT, stage === 6 ? 'stage6-warden.png' : `stage${stage}-boss.png`), Buffer.from(shot.data, 'base64'));
   }
 
   const failures = results.filter((r) => r.issues.length);

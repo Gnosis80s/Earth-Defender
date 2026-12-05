@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Frame, PxButton, PixelWord } from './ui/Pixel';
-import { Settings, SettingsData } from '../game/Settings';
+import { Settings, SettingsData, GAME_SPEEDS } from '../game/Settings';
 import { HighScores, ScoreEntry, sanitize } from '../game/HighScores';
 import { DIFFICULTIES } from '../game/Difficulty';
 import { CHAIN_WINDOW } from '../game/Game';
@@ -68,7 +68,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="absolute inset-0 z-[70] bg-black/75 flex items-center justify-center p-4 font-pixel" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md">
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md max-h-full overflow-y-auto">
         <Frame tone="cyan" className="px-6 py-6 flex flex-col gap-4">
           <div className="flex justify-center"><PixelWord text="OPTIONS" style="chrome" shear={3} height="clamp(26px, 5vh, 44px)" /></div>
 
@@ -81,6 +81,23 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           <Toggle label="SCREEN SHAKE" hint="CAMERA JOLTS ON HITS AND EXPLOSIONS" on={s.screenShake} onClick={() => set({ screenShake: !s.screenShake })} />
           <Toggle label="REDUCED FLASH" hint="NO FAST STROBES OR BLINKING" on={s.reducedFlash} onClick={() => set({ reducedFlash: !s.reducedFlash })} />
           <Toggle label="FULLSCREEN" hint="ALSO F11 IN MOST BROWSERS" on={fullscreen} onClick={toggleFullscreen} />
+
+          <div className="text-[9px] text-cyan-400 mt-1">ASSIST</div>
+          <Toggle label="AUTO-FIRE" hint="GUNS FIRE WITHOUT HOLDING A BUTTON" on={s.autoFire} onClick={() => set({ autoFire: !s.autoFire })} />
+          <PxButton
+            tone={s.gameSpeed < 1 ? 'cyan' : 'dim'}
+            onClick={() => {
+              const i = GAME_SPEEDS.indexOf(s.gameSpeed);
+              set({ gameSpeed: GAME_SPEEDS[(i + 1) % GAME_SPEEDS.length] });
+            }}
+            className="w-full py-2.5 px-4 flex items-center justify-between text-left"
+          >
+            <span className="flex flex-col gap-1">
+              <span className={`text-[9px] ${s.gameSpeed < 1 ? 'text-white' : 'text-slate-300'}`}>GAME SPEED</span>
+              <span className="text-[6px] text-slate-400">SLOWER GAME FOR MORE TIME TO REACT</span>
+            </span>
+            <span className={`text-[9px] ${s.gameSpeed < 1 ? 'text-cyan-200' : 'text-slate-500'}`}>{Math.round(s.gameSpeed * 100)}%</span>
+          </PxButton>
 
           <div className="grid grid-cols-2 gap-3 mt-2">
             <PxButton onClick={() => Settings.reset()} className="py-3 text-[9px] text-slate-300">DEFAULTS</PxButton>

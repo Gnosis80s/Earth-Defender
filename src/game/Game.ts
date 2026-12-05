@@ -82,6 +82,8 @@ export class Game {
   escape!: EscapeStage;
   powerups: Powerup[] = [];
   missiles: Missile[] = [];
+  /** Set when a win is the player's first: the credits list the new unlocks. */
+  firstClear = false;
 
   clock = new THREE.Clock();
   score = 0;
@@ -423,7 +425,9 @@ export class Game {
       return;
     }
 
-    this.accumulator += frameDt;
+    // Game-speed assist slows the simulation (and its effects) together.
+    const simDt = frameDt * Settings.current.gameSpeed;
+    this.accumulator += simDt;
     let steps = 0;
     let interrupted = false;
     while (this.accumulator >= Game.STEP) {
@@ -446,8 +450,8 @@ export class Game {
     }
 
     // Cosmetic systems run at render rate for smoothness.
-    this.particles.update(frameDt);
-    this.level.updateStarfield(this.isReadyPhase ? 0 : frameDt);
+    this.particles.update(simDt);
+    this.level.updateStarfield(this.isReadyPhase ? 0 : simDt);
 
     const alpha = interrupted ? 1 : this.accumulator / Game.STEP;
     this.render(alpha, frameDt);
@@ -653,6 +657,15 @@ export class Game {
     this.missiles = [];
   }
 
+  /** Stage 6 Warden fight: reuse the boss name card and health bar. */
+  onSubBossIntro(name: string) {
+    this.onBossIntro(name);
+  }
+
+  onSubBossHp(data: { active: boolean; hp: number; maxHp: number; name: string; isExploding: boolean } | null) {
+    this.onBossHpUpdate(data);
+  }
+
   /** Stage 6: the ship is clear of the tunnel. Tally it (the clear card shows over the flight home). */
   onEscapeCleared() {
     Telemetry.stageCleared(this.simTime);
@@ -664,6 +677,7 @@ export class Game {
     if (this.victory) return;
     this.addScore(20000);
     this.victory = true;
+    this.firstClear = AchievementManager.recordGameCleared();
     Telemetry.endRun(this.simTime, 'victory', this.score);
     // The ending theme plays on over the victory screen.
     this.onGameOver(true);
@@ -917,7 +931,7 @@ export class Game {
   }
 
   private static isLargeExplosionType(type: string) {
-    return type === 'heavy' || type === 'subboss1' || type === 'subboss_gatekeeper' ||
+    return type === 'heavy' || type === 'subboss1' || type === 'subboss_gatekeeper' || type === 'subboss_warden' ||
       type.startsWith('asteroid_large') || type === 'asteroid_gold';
   }
 
@@ -1097,12 +1111,14 @@ export class Game {
         m.active = false;
         const lvl2 = m.missileLevel >= 2;
         this.particles.spawnExplosion(pos.x, pos.y, lvl2 ? 0x00ffff : 0xff4400, lvl2 ? 28 : 18);
+        SoundManager.playMissileImpact(lvl2);
         this.damageEnemy(e, m.damage, SCORE_MISSILE_KILL);
         continue;
       }
 
       if (this.hitBoss(pos, m.radius, m.damage, m.missileLevel >= 2 ? MISSILE2_BOSS_FX : MISSILE_BOSS_FX)) {
         m.active = false;
+        SoundManager.playMissileImpact(m.missileLevel >= 2);
       }
     }
 

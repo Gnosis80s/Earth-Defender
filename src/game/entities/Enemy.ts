@@ -66,6 +66,10 @@ export class Enemy extends Entity {
       texName = 'subboss_gatekeeper';
       size = 110;
       hp = 150;
+    } else if (type === 'subboss_warden') {
+      texName = 'subboss_warden';
+      size = 128;
+      hp = 950;
     } else if (type === 'interceptor') {
       texName = 'enemyInterceptor';
       size = 40;
@@ -180,10 +184,10 @@ export class Enemy extends Entity {
     this.hp -= amount;
     this.damageFlashTimer = 0.08;
     if (this.hp <= 0) {
-      if (this.type === 'subboss_gatekeeper' || this.type === 'subboss1') {
+      if (this.type === 'subboss_gatekeeper' || this.type === 'subboss1' || this.type === 'subboss_warden') {
         this.hp = 0;
         this.isExploding = true;
-        this.explodeTimer = 2.2;
+        this.explodeTimer = this.type === 'subboss_warden' ? 2.8 : 2.2;
         this.explodeTickTimer = 0;
       } else {
         this.active = false;
@@ -257,7 +261,7 @@ export class Enemy extends Entity {
           game.addScreenShake(18, 0.45);
         }
         if (game && game.tryDropPowerup) {
-          game.addScore(this.type === 'subboss_gatekeeper' ? 1000 : 800);
+          game.addScore(this.type === 'subboss_warden' ? 2500 : this.type === 'subboss_gatekeeper' ? 1000 : 800);
           game.tryDropPowerup(this.mesh.position.x, this.mesh.position.y - 20, true, ['P', 'M', 'S']);
         }
         this.mesh.visible = false;
@@ -377,6 +381,17 @@ export class Enemy extends Entity {
         this.vx = (cameraX + 200 - this.mesh.position.x) * 2; // Hold position in front of door
         this.vy = Math.sin(this.timer * 2.2) * 140; // Smooth vertical movement
       }
+    } else if (this.pattern === 'subboss_warden') {
+      // Glides in and holds in front of the exit shaft, weaving the tunnel.
+      const home = cameraX + 235;
+      if (this.mesh.position.x > home + 4 && this.timer < 4) {
+        this.vx = -170;
+        this.vy = 0;
+      } else {
+        this.vx = (home - this.mesh.position.x) * 2;
+        const enraged = this.hp / this.maxHp < 0.5;
+        this.vy = Math.sin(this.timer * (enraged ? 1.6 : 1.1)) * (enraged ? 110 : 80) - this.mesh.position.y * 0.6;
+      }
     } else if (this.pattern === 'turret') {
       this.vx = 0;
       this.vy = 0;
@@ -419,6 +434,11 @@ export class Enemy extends Entity {
         this.currentTurretAngle += diff * Math.min(1.0, dt * trackSpeed);
         this.turretLauncherMesh.rotation.z = this.currentTurretAngle;
       }
+    }
+
+    if (this.type === 'subboss_warden') {
+      // Pods reach ~58 px above and below the core: keep them inside the tunnel.
+      this.mesh.position.y = Math.max(-100, Math.min(100, this.mesh.position.y));
     }
 
     if (this.type.startsWith('bio') || this.pattern.startsWith('bio')) {
@@ -502,6 +522,8 @@ export class Enemy extends Entity {
           }
         }
         this.fireCooldown = 1.5;
+      } else if (this.type === 'subboss_warden') {
+        this.fireWarden(bullets, playerPos, particles);
       } else if (this.type === 'turret') {
         const angle = this.currentTurretAngle;
         const muzzleDist = 20;
@@ -572,6 +594,54 @@ export class Enemy extends Entity {
     // Offscreen cleanup (rocks can also leave through the top or bottom)
     if (this.mesh.position.x < cameraX - 500 || this.mesh.position.y < -420 || this.mesh.position.y > 420) {
       this.active = false;
+    }
+  }
+
+  private wardenVolley = 0;
+
+  /**
+   * The Shaft Warden cycles three attacks: a fan from the gun pods, an aimed
+   * burst from the lens, and (once below half health) a slow ring to weave
+   * through. Each leaves a clear gap; the pace picks up when enraged.
+   */
+  private fireWarden(bullets: BulletManager, playerPos?: THREE.Vector3, particles?: ParticleManager) {
+    const x = this.mesh.position.x, y = this.mesh.position.y;
+    const enraged = this.hp / this.maxHp < 0.5;
+    const kind = this.wardenVolley++ % (enraged ? 3 : 2);
+    if (kind === 0) {
+      // Fans from both pods, angled so the middle lane stays open.
+      for (const py of [48, -48]) {
+        for (let k = -2; k <= 2; k++) {
+          const a = Math.PI + k * 0.17 + (py > 0 ? 0.08 : -0.08);
+          bullets.spawn(x - 32, y + py, Math.cos(a) * 270, Math.sin(a) * 270, false);
+        }
+        particles?.spawnExplosion(x - 32, y + py, 0xffaa33, 6);
+      }
+      this.fireCooldown = enraged ? 1.15 : 1.5;
+    } else if (kind === 1) {
+      // Three aimed shots in a tight line from the lens.
+      let ax = -1, ay = 0;
+      if (playerPos) {
+        const dx = playerPos.x - x, dy = playerPos.y - y;
+        const d = Math.hypot(dx, dy) || 1;
+        ax = dx / d; ay = dy / d;
+      }
+      for (let k = 0; k < 3; k++) {
+        const sp = 330 + k * 45;
+        bullets.spawn(x - 30, y, ax * sp, ay * sp, false, 1.3);
+      }
+      particles?.spawnExplosion(x - 30, y, 0xff4433, 8);
+      this.fireCooldown = enraged ? 1.0 : 1.3;
+    } else {
+      // A slow ring with a random gap the player can slip through.
+      const gap = Math.floor(Math.random() * 14);
+      for (let k = 0; k < 14; k++) {
+        if (k === gap || k === (gap + 1) % 14) continue;
+        const a = (k / 14) * Math.PI * 2;
+        bullets.spawn(x, y, Math.cos(a) * 150, Math.sin(a) * 150, false);
+      }
+      SoundManager.playExplosion('small', 0.7);
+      this.fireCooldown = 1.4;
     }
   }
 

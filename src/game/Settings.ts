@@ -11,7 +11,14 @@ export interface SettingsData {
   screenShake: boolean;
   /** Softens strobing hit flashes, blinking UI and full-white bursts. */
   reducedFlash: boolean;
+  /** Fire is always held (no need to keep a button down). */
+  autoFire: boolean;
+  /** Assist: the whole simulation runs at this fraction of normal speed. */
+  gameSpeed: number;
 }
+
+/** Game-speed assist steps offered in the options. */
+export const GAME_SPEEDS = [1, 0.85, 0.7];
 
 const STORAGE_KEY = 'earth_defender_settings_v1';
 
@@ -21,6 +28,8 @@ const DEFAULTS: SettingsData = {
   sfx: 0.8,
   screenShake: true,
   reducedFlash: false,
+  autoFire: false,
+  gameSpeed: 1,
 };
 
 function load(): SettingsData {

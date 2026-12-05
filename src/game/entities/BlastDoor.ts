@@ -18,6 +18,8 @@ export class BlastDoor {
   isOpening = false;
   isClosing = false;
   lightTimer = 0;
+  /** Open/close rate in door-lengths per second (blown hatches snap open). */
+  speed = 0.75;
 
   constructor(scene: THREE.Scene, x: number, orientation: 'vertical' | 'horizontal' = 'vertical', y: number = -210) {
     this.x = x;
@@ -48,7 +50,7 @@ export class BlastDoor {
         transparent: true,
         depthWrite: false
       });
-      this.topDoor = new THREE.Mesh(doorGeo, leftMat);
+      this.topDoor = new THREE.Mesh(doorGeo.clone(), leftMat);
       this.topDoor.position.set(-75, 0, 0); // initial closed position
       this.topDoor.renderOrder = 4;
 
@@ -58,7 +60,7 @@ export class BlastDoor {
         transparent: true,
         depthWrite: false
       });
-      this.bottomDoor = new THREE.Mesh(doorGeo, rightMat);
+      this.bottomDoor = new THREE.Mesh(doorGeo.clone(), rightMat);
       this.bottomDoor.scale.x = -1;
       this.bottomDoor.position.set(75, 0, 0); // initial closed position
       this.bottomDoor.renderOrder = 4;
@@ -158,25 +160,27 @@ export class BlastDoor {
     scene.add(this.group);
   }
 
-  open() {
+  open(speed = 0.75) {
     if (this.isOpen && !this.isClosing) return;
+    this.speed = speed;
     this.isOpening = true;
     this.isClosing = false;
-    SoundManager.playExplosion('large'); // Pneumatic opening thump
+    SoundManager.playDoor(true, 1 / speed);
   }
 
   close() {
     if (!this.isOpen && !this.isOpening) return;
+    this.speed = 0.75;
     this.isClosing = true;
     this.isOpening = false;
-    SoundManager.playExplosion('large'); // Heavy locking thump
+    SoundManager.playDoor(false, 1 / this.speed);
   }
 
   update(dt: number) {
     this.lightTimer += dt * 8;
 
     if (this.isOpening) {
-      this.openProgress += dt * 0.75; // Takes ~1.3 seconds to open
+      this.openProgress += dt * this.speed; // Takes ~1.3 seconds to open
       if (this.openProgress >= 1.0) {
         this.openProgress = 1.0;
         this.isOpen = true;
@@ -184,16 +188,14 @@ export class BlastDoor {
       }
 
       if (this.orientation === 'horizontal') {
-        // Slide left panel LEFT and right panel RIGHT
-        this.topDoor.position.x = -75 - this.openProgress * 130;
-        this.bottomDoor.position.x = 75 + this.openProgress * 130;
+        this.placeLeaves();
       } else {
         // Slide top panel UP and bottom panel DOWN
         this.topDoor.position.y = 150 + this.openProgress * 260;
         this.bottomDoor.position.y = -150 - this.openProgress * 260;
       }
     } else if (this.isClosing) {
-      this.openProgress -= dt * 0.75;
+      this.openProgress -= dt * this.speed;
       if (this.openProgress <= 0) {
         this.openProgress = 0;
         this.isOpen = false;
@@ -201,8 +203,7 @@ export class BlastDoor {
       }
 
       if (this.orientation === 'horizontal') {
-        this.topDoor.position.x = -75 - this.openProgress * 130;
-        this.bottomDoor.position.x = 75 + this.openProgress * 130;
+        this.placeLeaves();
       } else {
         this.topDoor.position.y = 150 + this.openProgress * 260;
         this.bottomDoor.position.y = -150 - this.openProgress * 260;
@@ -221,6 +222,26 @@ export class BlastDoor {
       (this.topLockLight.material as THREE.MeshBasicMaterial).color = redColor;
       (this.bottomLockLight.material as THREE.MeshBasicMaterial).color = redColor;
       this.topLockLight.visible = Math.sin(this.lightTimer) > -0.2;
+    }
+  }
+
+  /**
+   * Horizontal hatch: each leaf retracts into its pocket under the frame
+   * posts. Only the part still out over the opening is drawn (the outer
+   * edge stays pinned at the pocket, the hazard-striped seam slides back),
+   * so open leaves never poke out past the frame.
+   */
+  private placeLeaves() {
+    const e = this.openProgress * this.openProgress * (3 - 2 * this.openProgress);
+    const w = Math.max(1, 150 * (1 - e * 0.94));
+    const f = w / 150;
+    for (const [leaf, side] of [[this.topDoor, -1], [this.bottomDoor, 1]] as const) {
+      leaf.scale.x = -side * f; // the right leaf is the mirrored left one
+      leaf.position.x = side * (150 - w / 2);
+      // Crop the texture to its inner (seam) end instead of squashing it.
+      const uv = leaf.geometry.attributes.uv as THREE.BufferAttribute;
+      uv.setX(0, 1 - f); uv.setX(2, 1 - f);
+      uv.needsUpdate = true;
     }
   }
 

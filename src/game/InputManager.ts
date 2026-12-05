@@ -1,3 +1,5 @@
+import { Settings } from './Settings';
+
 export class InputManager {
   static keys: Record<string, boolean> = {};
   static virtualJoy: { x: number; y: number } = { x: 0, y: 0 };
@@ -89,7 +91,7 @@ export class InputManager {
       case 'right':
         return this.keys['ArrowRight'] || this.keys['KeyD'] || (gp && gp.buttons[15] && gp.buttons[15].pressed) || false;
       case 'fire':
-        return this.keys['Space'] || this.virtualFire || (gp && gp.buttons[0] && gp.buttons[0].pressed) || (gp && gp.buttons[7] && gp.buttons[7].pressed) || false;
+        return Settings.current.autoFire || this.keys['Space'] || this.virtualFire || (gp && gp.buttons[0] && gp.buttons[0].pressed) || (gp && gp.buttons[7] && gp.buttons[7].pressed) || false;
       case 'charge':
         return this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.virtualCharge || (gp && gp.buttons[2] && gp.buttons[2].pressed) || false;
       case 'bomb':

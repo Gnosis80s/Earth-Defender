@@ -13,7 +13,7 @@ import {
 } from './art/Stage4Props';
 import { drawNearTile, drawFarTile } from './art/Stage5Art';
 import {
-  drawBioDrone, drawBioStalker, drawBioBehemoth, drawGatekeeper, drawJawDoor, drawJawFrame, drawMotherBrain, drawEyeStalk, drawLightning,
+  drawBioDrone, drawBioStalker, drawBioBehemoth, drawGatekeeper, drawWarden, drawJawDoor, drawJawFrame, drawMotherBrain, drawEyeStalk, drawLightning,
 } from './art/Stage5Creatures';
 import { drawSunGlare, drawOrbitalWreckage, drawMine, drawDockHub, drawDockWing, drawDockNode, drawLensGlow } from './art/Stage3Art';
 
@@ -95,7 +95,55 @@ export class AssetManager {
     'bg_cavern_far', 'bg_cavern', 'bg_cavern_entry', 'bg_cavern_to_factory_far', 'bg_cavern_to_factory', 'bg_factory_far', 'bg_factory',
     'enemyBioDrone', 'enemyBioStalker', 'enemyBioBehemoth', 'subboss_gatekeeper', 'blast_door_top', 'blast_door_bottom', 'blast_door_frame',
     'boss5', 'boss5_rage', 'boss5_eye', 'lightning_0', 'lightning_1', 'lightning_2', 'door_lamp',
+    'subboss_warden',
   ];
+
+  /** The big textures a stage needs from its first frame (backdrops, props, boss). */
+  static texturesForStage(stage: number): string[] {
+    const stage1 = ['night_sky', 'bg_mountains', 'bg_city_far', 'bg_city', 'night_clouds', 'moon_halo', 'searchlight_beam',
+      'launchpad_deck', 'launchpad_tower', 'launchpad_fuel', 'launchpad_arm_left', 'launchpad_arm_right', 'boss1'];
+    const surface = ['bg_lunar_far', 'bg_lunar', 'earth'];
+    switch (stage) {
+      case 1: return stage1;
+      case 2: return AssetManager.STAGE2_TEXTURES;
+      case 3: return AssetManager.STAGE3_TEXTURES;
+      case 4: return [...AssetManager.STAGE4_TEXTURES, ...surface];
+      case 5: return AssetManager.STAGE5_TEXTURES;
+      default: return [...AssetManager.STAGE5_TEXTURES, ...AssetManager.STAGE4_TEXTURES, ...surface];
+    }
+  }
+
+  /** Which of `names` still need generating. */
+  static missing(names: string[]): string[] {
+    this.ensureRegistered();
+    return [...new Set(names)].filter((n) => !this.textures[n] && this.generators[n]);
+  }
+
+  /**
+   * Generate `names` in ~24 ms slices (so a loading bar can repaint between
+   * them), reporting progress. Resolves when all are ready. Yields with
+   * timers rather than animation frames so it still finishes in a hidden tab.
+   */
+  static generateWithProgress(names: string[], onProgress: (done: number, total: number) => void): Promise<void> {
+    const queue = this.missing(names);
+    const total = queue.length;
+    let done = 0;
+    return new Promise((resolve) => {
+      const next = () => {
+        // A few small items per frame; heavy ones get a frame each.
+        const t0 = performance.now();
+        while (queue.length && performance.now() - t0 < 24) {
+          this.getTexture(queue.shift()!);
+          done++;
+        }
+        onProgress(done, total);
+        if (queue.length) setTimeout(next, 16);
+        else resolve();
+      };
+      onProgress(0, total);
+      setTimeout(next, 30);
+    });
+  }
 
   /** Generate anything in `names` not made yet (synchronous). */
   static ensure(names: string[]) {
@@ -181,6 +229,7 @@ export class AssetManager {
     this.generators['bulletPlayer_green'] = () => this.generateBullet(0x00ff00);
     this.generators['bulletPlayer_purple'] = () => this.generateBullet(0xff00ff);
     this.generators['bulletPlayer_red'] = () => this.generateBullet(0xff0044);
+    this.generators['bulletPlayer_gold'] = () => this.generateBullet(0xffc21a);
     this.generators['bulletEnemy'] = () => this.generateEnemyBullet();
     this.generators['bulletBio'] = () => this.generateBioBullet();
     this.generators['particle'] = () => this.generateParticle();
@@ -233,6 +282,7 @@ export class AssetManager {
     this.generators['blast_door_horizontal_frame'] = () => this.createTextureFromCanvas(drawHatchFrame());
     this.generators['blast_door_horizontal_shaft'] = () => this.createTextureFromCanvas(drawHatchShaft());
     this.generators['subboss_gatekeeper'] = () => this.createTextureFromCanvas(drawGatekeeper());
+    this.generators['subboss_warden'] = () => this.createTextureFromCanvas(drawWarden());
     this.generators['launchpad_deck'] = () => this.createTextureFromCanvas(drawPadDeck());
     this.generators['launchpad_arm_left'] = () => this.createTextureFromCanvas(drawServiceArm(false));
     this.generators['launchpad_arm_right'] = () => this.createTextureFromCanvas(drawServiceArm(true));

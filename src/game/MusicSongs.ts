@@ -43,7 +43,7 @@ export interface Song {
   loopFrom: number;
 }
 
-export type TrackId = 'stage1' | 'stage2' | 'stage3' | 'stage4' | 'stage5' | 'stage6' | 'boss' | 'ending';
+export type TrackId = 'stage1' | 'stage2' | 'stage3' | 'stage4' | 'stage5' | 'stage6' | 'boss' | 'warden' | 'ending';
 
 const R = '................';
 
@@ -376,6 +376,50 @@ export const SONGS: Record<TrackId, Song> = {
         ],
         bass: 'x.x.x.x.x.x.x.x.', arp: '0.1.2.3.2.1.2.1.', pad: true,
         kick: 'x...x...x...x...', snare: '....x.......x.xx', hat: 'x.x.x.x.x.x.x.x.', fill: true,
+      },
+    },
+  },
+
+  // WARDEN: the last guard at the exit shaft. The escape theme's D minor turned
+  // darker (a flat-II Eb against the A), stabbing lead, at a flat-out 184.
+  warden: {
+    bpm: 184, lead: 'square', bass: 'sawtooth', arp: 'pulse25', echo: 0.15,
+    form: ['intro', 'A', 'B'], loopFrom: 1,
+    parts: {
+      intro: {
+        chords: ['Dm', 'Dm', 'Eb', 'A'],
+        bass: 'xoxoxoxoxoxoxoxo',
+        kick: 'x.x.x.x.x.x.x.x.', snare: '....x.......x.xx', hat: 'xxxxxxxxxxxxxxxx', fill: true,
+      },
+      A: {
+        chords: ['Dm', 'Dm', 'Bb', 'A', 'Dm', 'Dm', 'Eb', 'A'],
+        lead: [
+          'D5:1 D5:1 A5:2 D5:1 D5:1 Bb5:2 D5:1 D5:1 A5:2 F5:2 E5:2',
+          'D5:1 D5:1 A5:2 D5:1 D5:1 C6:2 Bb5:2 A5:2 F5:2 A5:2',
+          'Bb5:2 A5:2 F5:2 D5:2 F5:4 Bb5:4',
+          'A5:4 C#6:4 E6:4 A5:4',
+          'D5:1 D5:1 A5:2 D5:1 D5:1 Bb5:2 D5:1 D5:1 A5:2 F5:2 E5:2',
+          'D6:2 C6:2 A5:2 F5:2 D6:4 F6:4',
+          'Eb6:4 D6:2 Bb5:2 G5:4 Eb5:4',
+          'C#6:2 E6:2 A6:4 G6:2 F6:2 E6:4',
+        ],
+        bass: 'xoxoxoxoxoxoxoxo', arp: '0.2.3.2.0.2.3.2.',
+        kick: 'x..x..x.x..x..x.', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx', fill: true,
+      },
+      B: {
+        chords: ['Gm', 'Dm', 'Eb', 'A', 'Gm', 'Dm', 'Bb', 'A'],
+        lead: [
+          'G5:6 Bb5:2 D6:8',
+          'F5:6 A5:2 D6:8',
+          'Eb6:6 D6:2 Bb5:4 G5:4',
+          'A5:4 C#6:4 E6:8',
+          'G5:6 Bb5:2 G6:8',
+          'F6:6 E6:2 D6:4 A5:4',
+          'D6:4 F6:4 Bb6:8',
+          'A6:4 G6:4 F6:4 E6:4',
+        ],
+        bass: 'x.ox-.ox-.ox-.ox', arp: '0123012301230123', pad: true, harmony: true,
+        kick: 'x.x.x.x.x.x.x.x.', snare: '....x.......x...', hat: 'x.xxx.xxx.xxx.xo', fill: true,
       },
     },
   },

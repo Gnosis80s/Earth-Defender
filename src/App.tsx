@@ -9,6 +9,8 @@ import { TitleMenu } from './components/TitleMenu';
 import { ReadyCard, BossBar, StageClearCard, WarningBanner, EscapeTimer } from './components/InGameOverlays';
 import { Frame, PxButton, PixelWord } from './components/ui/Pixel';
 import { DebugOverlay, RunSummary } from './components/PlaytestPanels';
+import { CreditsRoll, CreditsStats } from './components/CreditsRoll';
+import { useGamepadPress } from './components/useGamepadPress';
 import { DIFFICULTIES, DifficultyId } from './game/Difficulty';
 import { Telemetry, RunRecord } from './game/Telemetry';
 import { StageTally } from './game/Game';
@@ -59,6 +61,11 @@ export default function App() {
   const [isMobile, setIsMobile] = useState(false);
   const [showReady, setShowReady] = useState(false);
   const [paused, setPaused] = useState(false);
+  /** After a win: the credits roll before the victory screen. */
+  const [credits, setCredits] = useState<CreditsStats | null>(null);
+  /** Building a stage's art before it starts (only if the idle prewarm hasn't got to it yet). */
+  const [loading, setLoading] = useState<{ done: number; total: number; stage: number } | null>(null);
+  const loadingRef = useRef(false);
   // CSS size of the 4:3 playfield, fitted inside the window.
   const [playfield, setPlayfield] = useState({ w: 800, h: 600 });
   const gameContainerRef = useRef<HTMLDivElement>(null);
@@ -108,6 +115,7 @@ export default function App() {
     laserGreen: false,
     laserPurple: false,
     laserRed: false,
+    laserGold: false,
     hardcore: false,
   });
 
@@ -120,7 +128,8 @@ export default function App() {
       laserGreen: achs.enemy_1000?.unlocked || false,
       laserPurple: achs.score_500k?.unlocked || false,
       laserRed: achs.boss_slayer?.unlocked || false,
-      hardcore: achs.boss_slayer?.unlocked || false,
+      laserGold: achs.earth_saved?.unlocked || false,
+      hardcore: achs.boss_slayer?.unlocked || achs.earth_saved?.unlocked || false,
     });
   };
 
@@ -260,6 +269,17 @@ export default function App() {
     }
   };
 
+  // Gamepad on the end screens: A continues / plays again, B goes to the title.
+  useGamepadPress((b) => {
+    if (b === 0) {
+      if (gameState === 'gameover') startGame(stage, { fromCheckpoint: checkpointAvailable, continued: true });
+      else startGame(1);
+    } else if (b === 1) {
+      SoundManager.playBloop();
+      setGameState('menu');
+    }
+  }, (gameState === 'gameover' || gameState === 'victory') && !credits && scoreEntry !== 'entry');
+
   const pauseIfPlaying = () => {
     if (gameState === 'playing') gameRef.current?.setPaused(true);
   };
@@ -300,7 +320,24 @@ export default function App() {
       ? stageParam
       : (typeof stage === 'number' && stage >= 1 && stage <= 6 ? stage : 1);
 
+    // Draw any of this stage's art that isn't ready yet behind a loading bar,
+    // rather than freezing on the first frame.
+    if (loadingRef.current) return;
+    const missing = AssetManager.missing(AssetManager.texturesForStage(startStageNum));
+    if (missing.length > 0) {
+      loadingRef.current = true;
+      setLoading({ done: 0, total: missing.length, stage: startStageNum });
+      AssetManager.generateWithProgress(missing, (done, total) => setLoading({ done, total, stage: startStageNum }))
+        .then(() => {
+          loadingRef.current = false;
+          setLoading(null);
+          startGame(startStageNum, opts);
+        });
+      return;
+    }
+
     setGameState('playing');
+    setCredits(null);
     currentScoreVal.current = 0;
     currentHighScoreVal.current = Math.max(currentHighScoreVal.current, highScore);
     if (scoreTextRef.current) scoreTextRef.current.textContent = '0'.padStart(9, '0');
@@ -388,6 +425,16 @@ export default function App() {
         setScore(currentScoreVal.current);
         setHighScore(AchievementManager.stats.highestScore);
         setGameState(victory ? 'victory' : 'gameover');
+        if (victory) {
+          const g = gameRef.current;
+          setCredits({
+            score: currentScoreVal.current,
+            difficulty: DIFFICULTIES[difficulty].label,
+            hardcore: hardcoreMode,
+            bestChain: g?.bestChain ?? 0,
+            newUnlocks: g?.firstClear ? ['SOLAR GOLD BEAM'] : [],
+          });
+        }
       };
       
       gameRef.current.reset(hardcoreMode, selectedShip, selectedLaser, startStageNum, {
@@ -559,7 +606,7 @@ export default function App() {
                     onClick={() => startGame(stage, { fromCheckpoint: checkpointAvailable, continued: true })}
                     className="py-3 text-[9px] text-red-100 flex flex-col items-center gap-1"
                   >
-                    <span>CONTINUE</span>
+                    <span>CONTINUE (A)</span>
                     <span className="text-[6px] text-red-300/80">{checkpointAvailable ? 'FROM CHECKPOINT' : 'FROM STAGE START'}</span>
                   </PxButton>
                   <PxButton onClick={() => { SoundManager.playBloop(); setGameState('menu'); }} className="py-3 text-[9px] text-slate-200">TITLE</PxButton>
@@ -582,7 +629,11 @@ export default function App() {
             </div>
           )}
 
-          {gameState === 'victory' && (
+          {gameState === 'victory' && credits && (
+            <CreditsRoll stats={credits} onDone={() => setCredits(null)} />
+          )}
+
+          {gameState === 'victory' && !credits && (
             <div className="absolute inset-0 bg-[#020818]/80 flex items-center justify-center z-20 p-6 font-pixel">
               <Frame tone="amber" className="w-full max-w-md px-8 py-8 flex flex-col items-center gap-6">
                 <PixelWord text="EARTH SAVED" style="gold" shear={3} height="clamp(30px, 6vh, 56px)" />
@@ -601,6 +652,22 @@ export default function App() {
                   <PxButton tone="amber" onClick={() => startGame(1)} className="py-3 text-[9px] text-amber-100">PLAY AGAIN</PxButton>
                   <PxButton onClick={() => { SoundManager.playBloop(); setGameState('menu'); }} className="py-3 text-[9px] text-slate-200">TITLE</PxButton>
                 </div>}
+              </Frame>
+            </div>
+          )}
+
+          {loading && (
+            <div className="absolute inset-0 z-[80] bg-[#03040b]/95 flex items-center justify-center p-6 font-pixel">
+              <Frame tone="cyan" className="w-full max-w-sm px-8 py-7 flex flex-col items-center gap-5">
+                <div className="text-[10px] text-cyan-300 tracking-[0.2em]">STAGE {String(loading.stage).padStart(2, '0')}</div>
+                <div className="text-[12px] text-white">LOADING</div>
+                <div className="w-full h-[12px] bg-black/60 border-2 border-cyan-700/70">
+                  <div
+                    className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400"
+                    style={{ width: `${loading.total ? Math.round((loading.done / loading.total) * 100) : 100}%` }}
+                  />
+                </div>
+                <div className="text-[7px] text-slate-400">DRAWING THE STARS, ONE PIXEL AT A TIME</div>
               </Frame>
             </div>
           )}

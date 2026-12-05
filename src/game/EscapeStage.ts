@@ -8,6 +8,10 @@
  * entry shaft, bursts up through the lunar surface as the base goes up, and
  * flies home to Earth. Then the game is won.
  *
+ * Just short of the shaft the run halts: the Shaft Warden, the base's last
+ * security unit, holds the exit while the fire keeps surging behind. It has
+ * to be destroyed before the ship can climb out.
+ *
  * Level owns the backdrop (tiles, surface swap, camera hold); this class owns
  * the hazards, the finale cutscene and the screen flash. Game calls update()
  * every step and hits() from its collision pass.
@@ -18,6 +22,7 @@ import { BlastDoor } from './entities/BlastDoor';
 import { SoundManager } from './SoundManager';
 import { Music } from './Music';
 import { Settings } from './Settings';
+import { Difficulty } from './Difficulty';
 import type { Level } from './Level';
 import type { ParticleManager } from './ParticleManager';
 
@@ -59,7 +64,14 @@ export interface EscapeHost {
   /** The ship reached Earth: end the game as a win. */
   onEscapeHome(): void;
   onEscapeTimer: (secondsLeft: number | null) => void;
+  /** Warden fight HUD: the name card, then its health bar (null hides it). */
+  onSubBossIntro(name: string): void;
+  onSubBossHp(data: { active: boolean; hp: number; maxHp: number; name: string; isExploding: boolean } | null): void;
 }
+
+export const WARDEN_NAME = 'SHAFT WARDEN';
+/** Where the run halts for the Warden: the shaft is on screen at the right. */
+export const WARDEN_STOP = ESCAPE_LENGTH - 150;
 
 // ---------------------------------------------------------------------------
 // Fire shader: a turbulent flame body with a ragged front. In 'wall' mode the
@@ -232,6 +244,12 @@ export class EscapeStage {
   private flightFrom = new THREE.Vector2();
   private clearedSent = false;
 
+  // The Warden fight
+  warden: Enemy | null = null;
+  wardenState: 'none' | 'fight' | 'done' = 'none';
+  private wardenGirderTimer = 2.5;
+  private wardenHpShown = -1;
+
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     const W = EscapeStage.FLAME_W;
@@ -275,6 +293,9 @@ export class EscapeStage {
     this.lastSecondsShown = -1;
     this.flash = 0;
     this.clearedSent = false;
+    this.warden = null; // the Level owns (and clears) its enemies
+    this.wardenState = 'none';
+    this.wardenHpShown = -1;
     this.flameMesh.visible = on;
     this.flashMesh.visible = false;
     this.flashMat.opacity = 0;
@@ -295,6 +316,33 @@ export class EscapeStage {
     this.surgeState = 'back';
     this.surgeT = 0;
     this.surgeTimer = 6;
+  }
+
+  /** The flame front, in screen x (for the smoke-test pilot). */
+  get flameFront(): number {
+    return this.flameEdge;
+  }
+
+  /**
+   * Like hits(), but also counts what is about to hurt: jets still
+   * sputtering in their vents and the drop line under a loose girder.
+   * Used by the smoke-test pilot to pick a safe line.
+   */
+  threatened(x: number, y: number, camX: number): boolean {
+    if (this.phase !== 'run') return false;
+    if (x < camX + this.flameEdge + 40) return true;
+    for (const j of this.jets) {
+      if (j.t > JET_WARN + JET_BURN) continue;
+      if (Math.abs(x - j.x) > 34) continue;
+      const dy = j.fromCeiling ? CEIL_Y - y : y - FLOOR_Y;
+      if (dy < j.len + 10) return true;
+    }
+    for (const g of this.girders) {
+      if (Math.abs(x - g.x) > GIRDER_HALF + 24) continue;
+      if (y < g.y + 30) return true;
+    }
+    const p = new THREE.Vector3(x, y, 0);
+    return this.hits(p, camX);
   }
 
   /** Does anything here burn or crush a ship at `p` (radius ~10)? */
@@ -389,8 +437,10 @@ export class EscapeStage {
     this.updateAlarmLight(level, prog);
 
     // Countdown to detonation, in step with the run so zero is the exit.
+    // (Hidden while the Warden holds the shaft; its health bar shows instead.)
     const secs = Math.max(0, Math.ceil((ESCAPE_LENGTH - d) / ESCAPE_SCROLL_SPEED));
-    if (secs !== this.lastSecondsShown) {
+    if (this.wardenState !== 'fight' && secs !== this.lastSecondsShown) {
+      if (this.lastSecondsShown > 0 && secs < this.lastSecondsShown && secs <= 10 && secs > 0) SoundManager.playCountdownBeep(secs);
       this.lastSecondsShown = secs;
       host.onEscapeTimer(secs);
     }
@@ -442,9 +492,68 @@ export class EscapeStage {
       this.exitDoor = new BlastDoor(this.scene, ESCAPE_EXIT_X, 'horizontal', 210);
     }
 
+    this.updateWarden(dt, host, camX, d);
+
     // Made it to the shaft: the cutscene takes over.
     if (d >= ESCAPE_LENGTH && host.player.active && host.lives > 0) {
       this.startClimb(host);
+    }
+  }
+
+  /** The Shaft Warden: halt the run, fight, then let the ship through. */
+  private updateWarden(dt: number, host: EscapeHost, camX: number, d: number) {
+    if (this.wardenState === 'none' && d >= WARDEN_STOP) {
+      this.wardenState = 'fight';
+      host.level.holdCamera = true;
+      host.onEscapeTimer(null);
+      this.lastSecondsShown = -1;
+      const w = new Enemy(this.scene, 'subboss_warden', camX + 560, 0, 'subboss_warden');
+      w.fireCooldown = 2.2; // a beat to read it before the first volley
+      w.maxHp = w.hp = Math.round(w.maxHp * Difficulty.current.bossHp * (host.level.hardcoreMode ? 1.15 : 1));
+      host.level.enemies.push(w);
+      this.warden = w;
+      this.wardenGirderTimer = 3.5;
+      this.wardenHpShown = -1;
+      host.onSubBossIntro(WARDEN_NAME);
+      Music.play('warden');
+      SoundManager.playAlarm(2);
+    }
+    if (this.wardenState !== 'fight' || !this.warden) return;
+    const w = this.warden;
+
+    const hp = Math.max(0, Math.ceil(w.hp));
+    if (hp !== this.wardenHpShown || w.isExploding) {
+      this.wardenHpShown = hp;
+      host.onSubBossHp({ active: true, hp, maxHp: w.maxHp, name: WARDEN_NAME, isExploding: w.isExploding });
+    }
+
+    // The roof keeps coming down, aimed at the ship: girders drop where it is.
+    if (!w.isExploding && host.player.active) {
+      this.wardenGirderTimer -= dt;
+      if (this.wardenGirderTimer <= 0) {
+        const enraged = w.hp / w.maxHp < 0.5;
+        this.wardenGirderTimer = (enraged ? 2.6 : 3.6) + Math.random() * 1.2;
+        const px = host.player.mesh.position.x + (Math.random() - 0.5) * 60;
+        this.spawnGirder(Math.max(camX - 280, Math.min(camX + 120, px)));
+      }
+    }
+    if (w.isExploding) host.clearEnemyBullets();
+
+    if (!w.active) {
+      // Down: the way out is open. The run rolls on into the shaft.
+      this.wardenState = 'done';
+      this.warden = null;
+      host.onSubBossHp(null);
+      host.level.holdCamera = false;
+      this.surgeState = 'back';
+      this.surgeT = 0;
+      this.surgeTimer = 30;
+      Music.play('stage6');
+      if (this.exitDoor && !this.exitDoor.isOpening && !this.exitDoor.isOpen) {
+        this.exitDoor.open(1.6);
+        host.particles.spawnKillBlast(ESCAPE_EXIT_X, 205, 0xffb040, 120, 50);
+        host.addScreenShake(8, 0.4);
+      }
     }
   }
 
@@ -641,8 +750,8 @@ export class EscapeStage {
     this.flameEdge += (170 + t * 120) * dt;
 
     // Blow the shaft door.
-    if (this.exitDoor && t - dt < 0.25 && t >= 0.25) {
-      this.exitDoor.open();
+    if (this.exitDoor && !this.exitDoor.isOpening && !this.exitDoor.isOpen && t >= 0.25) {
+      this.exitDoor.open(2.2);
       host.particles.spawnKillBlast(ESCAPE_EXIT_X, 205, 0xffb040, 120, 50);
       host.addScreenShake(10, 0.5);
       SoundManager.playExplosion('large', 0.8);
@@ -693,7 +802,7 @@ export class EscapeStage {
     // A hatch in the lunar plain, blown open from below.
     const doorX = camX - 140;
     this.surfaceDoor = new BlastDoor(this.scene, doorX, 'horizontal', -210);
-    this.surfaceDoor.open();
+    this.surfaceDoor.open(2.2);
     this.surfaceJet = this.spawnJet(doorX, false, 330);
     this.jets.pop(); // managed separately: it burns as long as the cutscene wants
     this.surfaceJet.mesh.scale.x = 1.8;

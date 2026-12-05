@@ -327,68 +327,156 @@ function factoryFar(x: number, Y: number, wy: number): RGB {
     const band = Math.floor((Y + dx * 0.8) / 9) % 3 === 0;
     col = rampDither(STEEL, (band ? 0.12 : 0.25) + 0.15 * (1 - Math.abs(dx) / 10), x >> 1, Y >> 1);
   }
-  // Incubation vats with something growing inside.
+  // Incubation vats: lit glass cylinders on pedestals, hoses up into the rock.
   const vx = px - 100;
-  if (Math.abs(vx) < 34 && Math.abs(wy) < 150) {
-    if (Math.abs(wy) > 128) return rampDither(STEEL, 0.2 + 0.25 * (1 - Math.abs(vx) / 34), x >> 1, Y >> 1); // caps
-    if (Math.abs(vx) > 31) return STEEL[3];                                                                  // rim
-    // Each of the four vats in a tile grows something different.
-    const kind = Math.floor((((x % W) + W) % W) / 200);
-    // The last vat has been partly drained: empty dark glass above the fluid line.
-    const level = kind === 3 ? 70 + 6 * Math.sin(x * 0.2) : 999;
-    const fluid = 0.18 + 0.3 * (1 - Math.abs(vx) / 31) + 0.06 * Math.sin(Y * 0.15 + x * 0.05);
-    let c = wy > level
-      ? rampDither(STEEL, 0.05 + 0.08 * (1 - Math.abs(vx) / 31), x >> 1, Y >> 1)
-      : rampDither(GLOW, fluid, x >> 1, Y >> 1);
-    const ex = vx, ey = wy;
-    const dark = mix(GLOW[0], hex('#04100a'), 0.6);
-    const eye = hex('#b4f59a');
-    let shape = false, eyeHit = false;
-    if (kind === 0) {
-      // Embryo: a curled dark body with a big head and a single open eye.
-      const head = Math.hypot(ex - 2, ey - 28) < 15;
-      shape = (ex / 13) ** 2 + ((ey + 10) / 30) ** 2 < 1 || head ||
-        (Math.abs(Math.hypot(ex + 6, ey + 38) - 12) < 3 && ex < 0);
-      eyeHit = head && Math.hypot(ex + 4, ey - 30) < 2.5;
-    } else if (kind === 1) {
-      // Floating squid-thing: domed mantle, tentacles trailing down and swaying.
-      const mantle = (ex / 15) ** 2 + ((ey - 55) / 26) ** 2 < 1;
-      let tentacle = false;
-      for (let k = -2; k <= 2; k++) {
-        const tx = k * 6 + 5 * Math.sin(ey * 0.09 + k * 1.7) * (1 - (ey + 110) / 170);
-        if (ey < 40 && ey > -110 + Math.abs(k) * 14 && Math.abs(ex - tx) < 1.8 - (40 - ey) / 150) tentacle = true;
-      }
-      shape = mantle || tentacle;
-      eyeHit = mantle && (Math.hypot(ex - 6, ey - 50) < 2 || Math.hypot(ex + 6, ey - 50) < 2);
-    } else if (kind === 2) {
-      // Hunched brute curled on the vat floor: heavy body, spined back, two eyes.
-      const body = (ex / 21) ** 2 + ((ey + 55) / 42) ** 2 < 1;
-      const head = Math.hypot(ex - 8, ey + 4) < 12;
-      const ridge = ((ey + 400) % 13) / 13;
-      const spike = ex < -15 && ex > -24 - 7 * (1 - Math.abs(ridge - 0.5) * 2) && ey > -85 && ey < -20;
-      const arm = Math.abs(ex - 14 - (ey + 40) * 0.25) < 3 && ey > -90 && ey < -40;
-      shape = body || head || spike || arm;
-      eyeHit = head && (Math.hypot(ex - 13, ey + 1) < 1.8 || Math.hypot(ex - 6, ey + 1) < 1.8);
-    } else {
-      // A cluster of three eggs, a curled foetus showing through each shell.
-      for (const [cx, cy] of [[-6, -90], [7, -60], [-4, -28]] as [number, number][]) {
-        const r = Math.hypot(ex - cx, (ey - cy) * 0.85);
-        if (r < 12) {
-          c = r > 10.5 ? GLOW[3] : rampDither(GLOW, 0.45 - r / 40, x >> 1, Y >> 1);
-          if (Math.hypot(ex - cx - 1, ey - cy) < 5.5) c = dark;
-        }
-      }
-    }
-    if (shape) c = dark;
-    if (eyeHit) c = eye;
-    // Rising bubbles in the fluid.
-    if (wy < level && Math.abs(vx) < 26 && hash(x >> 2, (Y + Math.floor(x / 3)) >> 2, kind, 651) > 0.985) c = GLOW[4];
-    // Glass highlight.
-    if (vx > 18 && vx < 22) c = mix(c, hex('#dcffe8'), 0.35);
-    return c;
-  }
+  const vat = vatPixel(x, Y, wy, vx);
+  if (vat) return vat;
+  // Green light spilling from the tanks onto the back wall.
+  const spill = clamp01(1 - (Math.abs(vx) - VAT_R) / 30) * clamp01(1 - (Math.abs(wy) - 60) / 90);
+  if (spill > 0) col = mix(col, FLUID[2], spill * 0.45);
   // Fog: keep it a background.
   return scale(col, 0.95);
+}
+
+// ---------------------------------------------------------------------------
+// Factory vats
+// ---------------------------------------------------------------------------
+
+/** Murky incubation fluid: deep teal-green, brightest where the base lamp shines up. */
+const FLUID: RGB[] = ['#020a08', '#04140f', '#082419', '#0f3a26', '#1a5a37', '#2d7f4b', '#52aa66', '#9ad99a', '#d8ffd2'].map(hex);
+const VAT_R = 34;
+const GLASS_TOP = 106, GLASS_BOT = -108, FLUID_TOP = 92;
+const CAP_TOP = 138, BASE_BOT = -146;
+
+/**
+ * What grows in each vat, in vat-local coords (ex across, ey up from the
+ * vat's centre). 0 = fluid, 1 = body, 2 = eye, 3 = egg shell, 4 = feeding tube.
+ */
+function specimen(kind: number, ex: number, ey: number): number {
+  // Feeding tube from the cap down to where it plugs in.
+  const plug = [44, 80, 8, -14][kind];
+  if (ey > plug && ey < FLUID_TOP + 14 && Math.abs(ex - 2 * Math.sin(ey * 0.06 + kind)) < 1.6) return 4;
+  if (kind === 0) {
+    // Embryo: curled body, big head, one open eye, tail curling under.
+    const head = Math.hypot(ex - 2, ey - 28) < 15;
+    if (head && Math.hypot(ex + 4, ey - 30) < 2.6) return 2;
+    if ((ex / 13) ** 2 + ((ey + 10) / 30) ** 2 < 1 || head) return 1;
+    if (Math.abs(Math.hypot(ex + 6, ey + 38) - 12) < 3 && ex < 0) return 1;
+    return 0;
+  }
+  if (kind === 1) {
+    // Squid-thing: domed mantle, tentacles trailing down and swaying.
+    const mantle = (ex / 15) ** 2 + ((ey - 55) / 26) ** 2 < 1;
+    if (mantle && (Math.hypot(ex - 6, ey - 50) < 2.2 || Math.hypot(ex + 6, ey - 50) < 2.2)) return 2;
+    if (mantle) return 1;
+    for (let k = -2; k <= 2; k++) {
+      const tx = k * 6 + 5 * Math.sin(ey * 0.09 + k * 1.7) * (1 - (ey + 100) / 160);
+      if (ey < 40 && ey > -96 + Math.abs(k) * 14 && Math.abs(ex - tx) < 2.2 - (40 - ey) / 110) return 1;
+    }
+    return 0;
+  }
+  if (kind === 2) {
+    // Hunched brute curled on the vat floor: heavy body, spined back, two eyes.
+    const head = Math.hypot(ex - 8, ey + 4) < 12;
+    if (head && (Math.hypot(ex - 13, ey + 1) < 2 || Math.hypot(ex - 5, ey + 1) < 2)) return 2;
+    const body = (ex / 21) ** 2 + ((ey + 55) / 42) ** 2 < 1;
+    const ridge = ((ey + 400) % 13) / 13;
+    const spike = ex < -15 && ex > -24 - 7 * (1 - Math.abs(ridge - 0.5) * 2) && ey > -85 && ey < -20;
+    const arm = Math.abs(ex - 14 - (ey + 40) * 0.25) < 3 && ey > -90 && ey < -40;
+    return body || head || spike || arm ? 1 : 0;
+  }
+  // A clutch of eggs, a curled foetus showing through each shell.
+  for (const [cx, cy, r0] of [[-8, -86, 14], [9, -70, 12], [-3, -42, 11], [6, -18, 9]] as [number, number, number][]) {
+    const r = Math.hypot(ex - cx, (ey - cy) * 0.82);
+    if (r < r0) return Math.hypot(ex - cx - 1, ey - cy + 1) < r0 * 0.45 ? 1 : 3;
+  }
+  return 0;
+}
+
+/** A vat pixel (vx: across the vat, 0 = its axis), or null if (x, wy) misses the vat. */
+function vatPixel(x: number, Y: number, wy: number, vx: number): RGB | null {
+  const dx = x >> 1, dy = Y >> 1;
+  const ax = Math.abs(vx);
+
+  // Two braided hoses from the cap up into the ceiling rock.
+  if (wy > CAP_TOP - 4) {
+    for (const side of [-1, 1]) {
+      const hx = side * (10 + 9 * Math.sin((wy - CAP_TOP) / 22 + side)) + side * (wy - CAP_TOP) * 0.18;
+      const r = Math.abs(vx - hx);
+      if (r < 3.2) {
+        const braid = Math.floor((wy + vx * 0.7) / 4) % 2 === 0 ? -0.05 : 0;
+        return rampDither(STEEL, 0.1 + 0.3 * (1 - r / 3.2) + braid, dx, dy);
+      }
+    }
+  }
+
+  // Domed cap: a heavy collar, then a dome lit from below.
+  if (wy >= GLASS_TOP && wy < CAP_TOP) {
+    const k = (wy - GLASS_TOP) / (CAP_TOP - GLASS_TOP);
+    const hw = (VAT_R + 4) * (k < 0.3 ? 1 : Math.sqrt(1 - ((k - 0.3) / 0.75) ** 2));
+    if (ax >= hw) return null;
+    const n = vx / hw, round = Math.sqrt(1 - n * n);
+    let lv = 0.1 + 0.32 * round - 0.08 * n - 0.12 * k;
+    if (k < 0.3 && (wy - GLASS_TOP) < 3) lv += 0.15;                       // collar lip
+    if (k > 0.12 && k < 0.2 && (dx % 5) === 0) return STEEL[6];            // rivets
+    if (k < 0.08) return rampDither(FLUID, 0.55 + 0.3 * round, dx, dy);    // light leaking past the seal
+    return rampDither(STEEL, lv, dx, dy);
+  }
+
+  // Pedestal: flares out to the floor, with a lamp shining up into the tank.
+  if (wy < GLASS_BOT && wy >= BASE_BOT) {
+    const k = (GLASS_BOT - wy) / (GLASS_BOT - BASE_BOT);
+    const hw = VAT_R + 4 + 10 * k * k;
+    if (ax >= hw) return null;
+    const n = vx / hw, round = Math.sqrt(1 - n * n);
+    let lv = 0.08 + 0.3 * round - 0.08 * n;
+    if (k < 0.14) return rampDither(FLUID, 0.5 + 0.35 * round, dx, dy);   // lamp ring
+    if (Math.abs(wy - (GLASS_BOT - 18)) < 2 && ax < hw - 6) lv -= 0.08;    // panel seam
+    if (ax < 4 && Math.abs(wy - (GLASS_BOT - 26)) < 3) return hex('#e0a92a'); // status light
+    return rampDither(STEEL, lv, dx, dy);
+  }
+  // Support legs down into the floor.
+  if (wy < BASE_BOT && Math.abs(ax - 26) < 3) return rampDither(STEEL, 0.1 + 0.12 * (1 - Math.abs(ax - 26) / 3), dx, dy);
+
+  if (wy < GLASS_BOT || wy >= GLASS_TOP || ax >= VAT_R) return null;
+
+  // The glass cylinder.
+  const kind = Math.floor(wrapX(x) / 200);
+  const n = vx / VAT_R, round = Math.sqrt(1 - n * n);
+  if (ax > VAT_R - 2) return rampDither(STEEL, 0.22 + 0.1 * round, dx, dy); // frame rails
+  // The last tank has been partly drained.
+  const level = kind === 3 ? 30 : FLUID_TOP;
+  const surf = level + 3 * round; // the meniscus seen slightly from below
+  let c: RGB;
+  if (wy > surf + 1.5) {
+    // Air above the fluid: dark glass with a faint reflection.
+    c = rampDither(STEEL, 0.03 + 0.07 * round, dx, dy);
+  } else if (wy > surf - 1.5) {
+    c = FLUID[7];
+  } else {
+    // Fluid: deep at the edges, lit from the base lamp below and from behind the specimen.
+    const lamp = clamp01(1 - (wy - GLASS_BOT) / 150);
+    const murk = fbm2p(x, Y, W, 10, 2, 655) - 0.5;
+    let lv = 0.1 + 0.34 * round + 0.28 * lamp * round + 0.08 * murk;
+    if (ax > VAT_R - 7) lv -= 0.12; // refraction darkens the curve
+    c = rampDither(FLUID, lv, dx, dy);
+    const sp = specimen(kind, vx, wy);
+    if (sp === 1) {
+      // Silhouette, rim-lit from the lamp below.
+      const rim = specimen(kind, vx, wy - 4) !== 1;
+      c = rim ? FLUID[4] : rampDither(FLUID, 0.08 + 0.06 * lamp, dx, dy);
+    } else if (sp === 2) c = hex('#f4ffb0');
+    else if (sp === 3) c = rampDither(FLUID, lv + 0.22, dx, dy);
+    else if (sp === 4) c = rampDither(STEEL, 0.14, dx, dy);
+    // Rising bubbles.
+    else if (ax < VAT_R - 8 && hash(x >> 2, (Y + Math.floor(x / 3)) >> 2, kind, 651) > 0.988) c = FLUID[7];
+  }
+  // Metal bands round the glass.
+  if (Math.abs(wy - 40) < 2 || Math.abs(wy + 50) < 2) c = rampDither(STEEL, 0.15 + 0.3 * round - 0.08 * n, dx, dy);
+  // Glass highlights: a broad soft streak left of centre, a thin sharp one on the right.
+  if (n > -0.66 && n < -0.44) c = mix(c, hex('#e8fff0'), 0.22 * (1 - Math.abs(n + 0.55) / 0.11));
+  if (n > 0.6 && n < 0.68) c = mix(c, hex('#e8fff0'), 0.4);
+  return c;
 }
 
 void bayer;
