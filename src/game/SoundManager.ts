@@ -1,6 +1,12 @@
+import { Settings } from './Settings';
+
 export class SoundManager {
   private static audioCtx: AudioContext | null = null;
   private static masterGain: GainNode | null = null;
+  /** Sound effects bus (-> master). */
+  private static sfxGain: GainNode | null = null;
+  /** Music bus (-> master); the Music sequencer plays into this. */
+  static musicGain: GainNode | null = null;
   private static initialized = false;
   private static sharedNoiseBuffer: AudioBuffer | null = null;
   private static cachedDistortionCurve: Float32Array | null = null;
@@ -10,14 +16,35 @@ export class SoundManager {
     try {
       this.audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       this.masterGain = this.audioCtx.createGain();
-      this.masterGain.gain.value = 0.4; // Global volume
       this.masterGain.connect(this.audioCtx.destination);
+      this.sfxGain = this.audioCtx.createGain();
+      this.sfxGain.connect(this.masterGain);
+      this.musicGain = this.audioCtx.createGain();
+      this.musicGain.connect(this.masterGain);
+      this.applyVolumes();
+      Settings.subscribe(() => this.applyVolumes());
       this.getSharedNoiseBuffer(this.audioCtx);
       this.getDistortionCurve();
       this.initialized = true;
     } catch (e) {
       console.warn("AudioContext not supported", e);
     }
+  }
+
+  /** The shared audio context (null until init() after a user gesture). */
+  static get context(): AudioContext | null {
+    return this.audioCtx;
+  }
+
+  /** Push the saved volume settings onto the buses (defaults give the old fixed 0.4 effect level). */
+  static applyVolumes() {
+    if (!this.audioCtx || !this.masterGain || !this.sfxGain || !this.musicGain) return;
+    const s = Settings.current;
+    const t = this.audioCtx.currentTime;
+    const curve = (v: number) => v * v; // perceptual-ish taper for the sliders
+    this.masterGain.gain.setTargetAtTime(curve(s.master), t, 0.02);
+    this.sfxGain.gain.setTargetAtTime(curve(s.sfx), t, 0.02);
+    this.musicGain.gain.setTargetAtTime(curve(s.music), t, 0.02);
   }
 
   /** Suspend/resume all audio (used by pause so in-flight sounds freeze too). */
@@ -123,7 +150,7 @@ export class SoundManager {
       filter.connect(gain);
     }
     
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + duration);
@@ -179,7 +206,7 @@ export class SoundManager {
     filter.connect(distortion);
     
     distortion.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + duration);
@@ -221,7 +248,7 @@ export class SoundManager {
     
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     lfo.start(t);
@@ -240,7 +267,7 @@ export class SoundManager {
     
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.masterGain);
+    noiseGain.connect(this.sfxGain!);
     noise.start(t);
     noise.stop(t + 0.4);
   }
@@ -292,7 +319,7 @@ export class SoundManager {
     filter.connect(gain);
     osc.connect(gain);
     
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     noiseSource.start(t);
     noiseSource.stop(t + 0.4);
@@ -365,7 +392,7 @@ export class SoundManager {
     mainGain.gain.setValueAtTime(0.55, t);
 
     waveShaper.connect(mainGain);
-    mainGain.connect(this.masterGain);
+    mainGain.connect(this.sfxGain!);
 
     osc.start(t);
     osc.stop(t + 0.09);
@@ -391,7 +418,7 @@ export class SoundManager {
     gain.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
     
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + 0.15);
@@ -411,7 +438,7 @@ export class SoundManager {
     gain.gain.exponentialRampToValueAtTime(0.01, t + 0.25);
     
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + 0.25);
@@ -431,7 +458,7 @@ export class SoundManager {
     gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
     
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + 0.1);
@@ -456,7 +483,7 @@ export class SoundManager {
     gain.gain.exponentialRampToValueAtTime(0.01, t + 0.4);
     
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + 0.4);
@@ -481,7 +508,7 @@ export class SoundManager {
     
     noiseSource.connect(filter);
     filter.connect(roarGain);
-    roarGain.connect(this.masterGain);
+    roarGain.connect(this.sfxGain!);
     
     // Rising pitch thruster whine (Oscillators)
     const whineGain = this.audioCtx.createGain();
@@ -501,7 +528,7 @@ export class SoundManager {
 
     osc1.connect(whineGain);
     osc2.connect(whineGain);
-    whineGain.connect(this.masterGain);
+    whineGain.connect(this.sfxGain!);
 
     noiseSource.start(t);
     osc1.start(t);
@@ -538,7 +565,7 @@ export class SoundManager {
     osc.connect(gain);
     noiseSource.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain!);
     
     osc.start(t);
     osc.stop(t + 1.5);

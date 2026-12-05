@@ -7,6 +7,7 @@ import { BulletManager } from '../BulletManager';
 import { ParticleManager } from '../ParticleManager';
 import { SoundManager } from '../SoundManager';
 import { DOCK_HUB_W, DOCK_HUB_H, DOCK_LENS, DOCK_WING_W, DOCK_WING_H } from '../art/Stage3Art';
+import { strobe } from '../Settings';
 
 type State = 'enter' | 'rest' | 'beamTele' | 'beamFire' | 'wingVolley' | 'mines';
 
@@ -388,7 +389,7 @@ export class SolarDock extends Boss {
         m.position.set(ox, oy, 0.7);
         m.rotation.z = b.angle;
       }
-      if (b.tele.visible) (b.tele.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.55 * (Math.floor(time * 16) % 2);
+      if (b.tele.visible) (b.tele.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.55 * (strobe(time, 16) ? 0 : 1);
       if (b.outer.visible) b.outer.scale.y = 0.85 + 0.3 * Math.sin(time * 50 + k);
     }
   }

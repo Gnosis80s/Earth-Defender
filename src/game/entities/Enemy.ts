@@ -6,12 +6,15 @@ import { ParticleManager } from '../ParticleManager';
 import { SoundManager } from '../SoundManager';
 import { ROCK_FRAMES, RockKind, rockVariantCount } from '../art/Stage2Art';
 import { Difficulty } from '../Difficulty';
+import { strobe, hitFlash } from '../Settings';
 
 export class Enemy extends Entity {
   type: string;
   pattern: string;
   timer: number = 0;
   fireCooldown: number = 0;
+  /** Spawned by the wave director (counts toward the stage-clear kill %). */
+  fromWave = false;
   startX: number = 0;
   startY: number = 0;
   rotSpeed: number = 0;
@@ -202,7 +205,7 @@ export class Enemy extends Entity {
 
     if (isCritical) {
       // Flashes intensely at 28Hz when below 10% health to signal imminent destruction
-      const flashRed = Math.floor(time * 28) % 2 === 0;
+      const flashRed = strobe(time, 28);
       if (mat) mat.color.set(flashRed ? 0xff2222 : 0xffffff);
       if (turretMat) turretMat.color.set(flashRed ? 0xff2222 : 0xffffff);
     } else {
@@ -212,7 +215,7 @@ export class Enemy extends Entity {
 
     // White hit-flash. Strobes between strong and faint so an enemy under
     // sustained fire stays readable instead of turning into a white blob.
-    const flash = this.damageFlashTimer > 0 ? (Math.floor(time * 30) % 2 === 0 ? 0.9 : 0.3) : 0;
+    const flash = this.damageFlashTimer > 0 ? hitFlash(time, 0.9, 0.3) : 0;
     this.setFlash(flash);
     if (this.turretFlash) this.turretFlash.value = flash;
 

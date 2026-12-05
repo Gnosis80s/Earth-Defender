@@ -6,6 +6,7 @@ import { BulletManager } from '../BulletManager';
 import { ParticleManager } from '../ParticleManager';
 import { Drone } from './Drone';
 import { SoundManager } from '../SoundManager';
+import { strobe } from '../Settings';
 
 export class Player extends Entity {
   speed: number = 300;
@@ -546,7 +547,7 @@ export class Player extends Entity {
     // Invulnerability flashing
     if (this.invulnTimer > 0) {
       this.invulnTimer -= dt;
-      this.mesh.visible = Math.floor(time * 20) % 2 === 0;
+      this.mesh.visible = strobe(time, 20);
     } else {
       this.mesh.visible = true;
     }

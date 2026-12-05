@@ -11,6 +11,10 @@ import { Frame, PxButton, PixelWord } from './components/ui/Pixel';
 import { DebugOverlay, RunSummary } from './components/PlaytestPanels';
 import { DIFFICULTIES, DifficultyId } from './game/Difficulty';
 import { Telemetry, RunRecord } from './game/Telemetry';
+import { StageTally } from './game/Game';
+import { HighScores } from './game/HighScores';
+import { Music } from './game/Music';
+import { SettingsModal, HighScoreTable, InitialsEntry, ChainMeter, BossIntro, useSettings } from './components/MenuPanels';
 
 const DIFFICULTY_KEY = 'earth_defender_difficulty';
 function loadDifficulty(): DifficultyId {
@@ -39,7 +43,14 @@ export default function App() {
   const [lives, setLives] = useState(3);
   const [weaponLevel, setWeaponLevel] = useState(1);
   const [stage, setStage] = useState(1);
-  const [clearedStageNotice, setClearedStageNotice] = useState<number | null>(null);
+  const [clearedStageNotice, setClearedStageNotice] = useState<StageTally | null>(null);
+  const [chain, setChain] = useState({ chain: 0, mult: 1 });
+  const [bossIntro, setBossIntro] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showScores, setShowScores] = useState(false);
+  /** Game-over/victory flow: 'entry' while typing initials, then the rank placed (-1 = didn't place). */
+  const [scoreEntry, setScoreEntry] = useState<'entry' | number>(-1);
+  const settings = useSettings();
   const [bossData, setBossData] = useState<{ active: boolean; hp: number; maxHp: number; name: string; isExploding: boolean } | null>(null);
   const [asteroidWarning, setAsteroidWarning] = useState<'field' | 'storm' | 'mines' | null>(null);
   const [missileWarning, setMissileWarning] = useState(false);
@@ -65,6 +76,10 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem(DIFFICULTY_KEY, difficulty); } catch { /* storage blocked */ }
   }, [difficulty]);
+
+  useEffect(() => {
+    if (gameRef.current) gameRef.current.pauseLocked = showSettings;
+  }, [showSettings]);
 
   // F3 or ` toggles the play-test overlay.
   useEffect(() => {
@@ -257,6 +272,20 @@ export default function App() {
     setGameState('menu');
   };
 
+  const submitInitials = (name: string) => {
+    const g = gameRef.current;
+    const rank = HighScores.add({
+      name,
+      score: currentScoreVal.current,
+      stage: gameState === 'victory' ? 6 : stage,
+      difficulty,
+      hardcore: hardcoreMode,
+      bestChain: g?.bestChain ?? 0,
+    });
+    SoundManager.playPowerup();
+    setScoreEntry(rank);
+  };
+
   const startGame = (
     stageParam?: number | React.SyntheticEvent,
     opts: { fromCheckpoint?: boolean; continued?: boolean } = {},
@@ -274,6 +303,9 @@ export default function App() {
     if (scoreTextRef.current) scoreTextRef.current.textContent = '0'.padStart(9, '0');
     setLives(hardcoreMode ? 1 : DIFFICULTIES[difficulty].lives);
     setCheckpointNotice(false);
+    setChain({ chain: 0, mult: 1 });
+    setBossIntro(null);
+    setScoreEntry(-1);
     setStage(startStageNum);
     setClearedStageNotice(null);
     setBossData(null);
@@ -334,7 +366,12 @@ export default function App() {
       gameRef.current.onMissileWarningUpdate = setMissileWarning;
       gameRef.current.onStageClear = (cleared) => {
         setClearedStageNotice(cleared);
-        setTimeout(() => setClearedStageNotice(null), 2400);
+        setTimeout(() => setClearedStageNotice(null), 3400);
+      };
+      gameRef.current.onChainUpdate = (c, m) => setChain({ chain: c, mult: m });
+      gameRef.current.onBossIntro = (name) => {
+        setBossIntro(name);
+        setTimeout(() => setBossIntro(null), 2600);
       };
       gameRef.current.onCheckpoint = () => {
         setCheckpointNotice(true);
@@ -343,6 +380,7 @@ export default function App() {
       gameRef.current.onGameOver = (victory) => {
         setLastRun(Telemetry.history[Telemetry.history.length - 1] ?? null);
         setCheckpointAvailable(!!gameRef.current?.checkpointReached);
+        setScoreEntry(HighScores.qualifies(currentScoreVal.current) ? 'entry' : -1);
         setScore(currentScoreVal.current);
         setHighScore(AchievementManager.stats.highestScore);
         setGameState(victory ? 'victory' : 'gameover');
@@ -357,7 +395,7 @@ export default function App() {
   };
 
   return (
-    <div className="fixed inset-0 bg-[#050505] flex items-center justify-center overflow-hidden font-mono text-white select-none">
+    <div className={`fixed inset-0 bg-[#050505] flex items-center justify-center overflow-hidden font-mono text-white select-none ${settings.reducedFlash ? 'reduced-flash' : ''}`}>
       
       <div className="w-full h-full bg-[#050505] overflow-hidden flex flex-col relative">
         {/* Scanlines / CRT effect */}
@@ -467,7 +505,9 @@ export default function App() {
           {gameState === 'playing' && showDebug && <DebugOverlay game={gameRef.current} />}
 
           {/* Stage clear card */}
-          {clearedStageNotice && <StageClearCard stage={clearedStageNotice} bonus={clearedStageNotice * 5000} />}
+          {clearedStageNotice && gameState === 'playing' && <StageClearCard tally={clearedStageNotice} />}
+          {gameState === 'playing' && <ChainMeter chain={chain.chain} multiplier={chain.mult} />}
+          {gameState === 'playing' && bossIntro && <BossIntro name={bossIntro} />}
           </div>
 
           {/* Title menu */}
@@ -485,6 +525,9 @@ export default function App() {
               onToggleHardcore={() => { SoundManager.init(); SoundManager.playBloop(); setHardcoreMode(!hardcoreMode); }}
               onStart={(n) => startGame(n)}
               onStory={() => { SoundManager.init(); SoundManager.playBloop(); setShowStoryModal(true); }}
+              onOptions={() => { SoundManager.init(); SoundManager.playBloop(); setShowSettings(true); }}
+              onScores={() => { SoundManager.init(); SoundManager.playBloop(); setShowScores(true); }}
+              modalOpen={showSettings || showScores || showStoryModal || showAchievementsModal}
               onAwards={() => { SoundManager.init(); SoundManager.playBloop(); setShowAchievementsModal(true); }}
             />
           )}
@@ -497,8 +540,13 @@ export default function App() {
                   <div className="flex justify-between"><span className="text-slate-400">SCORE</span><span className="text-white">{score.toString().padStart(9, '0')}</span></div>
                   <div className="flex justify-between"><span className="text-amber-400">HI-SCORE</span><span className="text-amber-200">{highScore.toString().padStart(9, '0')}</span></div>
                 </div>
-                <RunSummary run={lastRun} />
-                <div className="w-full grid grid-cols-2 gap-3">
+                {scoreEntry === -1 && <RunSummary run={lastRun} />}
+                {scoreEntry === 'entry' ? (
+                  <InitialsEntry onSubmit={submitInitials} />
+                ) : scoreEntry >= 0 && (
+                  <HighScoreTable highlight={scoreEntry} compact />
+                )}
+                {scoreEntry !== 'entry' && <div className="w-full grid grid-cols-2 gap-3">
                   <PxButton
                     tone="red"
                     onClick={() => startGame(stage, { fromCheckpoint: checkpointAvailable, continued: true })}
@@ -508,7 +556,7 @@ export default function App() {
                     <span className="text-[6px] text-red-300/80">{checkpointAvailable ? 'FROM CHECKPOINT' : 'FROM STAGE START'}</span>
                   </PxButton>
                   <PxButton onClick={() => { SoundManager.playBloop(); setGameState('menu'); }} className="py-3 text-[9px] text-slate-200">TITLE</PxButton>
-                </div>
+                </div>}
               </Frame>
             </div>
           )}
@@ -520,6 +568,7 @@ export default function App() {
                 <div className="text-[8px] text-cyan-300/80 px-blink">ESC / P / START TO RESUME</div>
                 <div className="w-full flex flex-col gap-3">
                   <PxButton tone="cyan" onClick={() => gameRef.current?.setPaused(false)} className="py-3 text-[10px] text-cyan-100">RESUME</PxButton>
+                  <PxButton onClick={() => setShowSettings(true)} className="py-3 text-[10px] text-slate-200">OPTIONS</PxButton>
                   <PxButton onClick={quitToMenu} className="py-3 text-[10px] text-slate-200">QUIT TO TITLE</PxButton>
                 </div>
               </Frame>
@@ -535,11 +584,16 @@ export default function App() {
                   <div className="flex justify-between"><span className="text-slate-400">SCORE</span><span className="text-amber-200">{score.toString().padStart(9, '0')}</span></div>
                   <div className="flex justify-between"><span className="text-amber-400">HI-SCORE</span><span className="text-amber-200">{highScore.toString().padStart(9, '0')}</span></div>
                 </div>
-                <RunSummary run={lastRun} />
-                <div className="w-full grid grid-cols-2 gap-3">
+                {scoreEntry === -1 && <RunSummary run={lastRun} />}
+                {scoreEntry === 'entry' ? (
+                  <InitialsEntry onSubmit={submitInitials} />
+                ) : scoreEntry >= 0 && (
+                  <HighScoreTable highlight={scoreEntry} compact />
+                )}
+                {scoreEntry !== 'entry' && <div className="w-full grid grid-cols-2 gap-3">
                   <PxButton tone="amber" onClick={() => startGame(1)} className="py-3 text-[9px] text-amber-100">PLAY AGAIN</PxButton>
                   <PxButton onClick={() => { SoundManager.playBloop(); setGameState('menu'); }} className="py-3 text-[9px] text-slate-200">TITLE</PxButton>
-                </div>
+                </div>}
               </Frame>
             </div>
           )}
@@ -651,6 +705,20 @@ export default function App() {
           )}
 
           {/* Story Modal Overlay */}
+          {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+
+          {showScores && (
+            <div className="absolute inset-0 z-[70] bg-black/80 flex items-center justify-center p-4 font-pixel" onClick={() => setShowScores(false)}>
+              <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md">
+                <Frame tone="amber" className="px-6 py-6 flex flex-col items-center gap-5">
+                  <PixelWord text="TOP 10" style="gold" shear={3} height="clamp(28px, 5vh, 48px)" />
+                  <HighScoreTable />
+                  <PxButton tone="amber" onClick={() => setShowScores(false)} className="w-full py-3 text-[9px] text-amber-100">BACK</PxButton>
+                </Frame>
+              </div>
+            </div>
+          )}
+
           {showStoryModal && (
             <StoryModal 
               onClose={() => setShowStoryModal(false)} 

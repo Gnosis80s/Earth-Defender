@@ -14,6 +14,27 @@ import { SoundManager } from './SoundManager';
 import { Scheduler } from './Scheduler';
 import { Difficulty, DifficultyId } from './Difficulty';
 import { Telemetry, DeathCause } from './Telemetry';
+import { Settings } from './Settings';
+import { Music, TrackId } from './Music';
+
+/** Result card data for a cleared stage. */
+export interface StageTally {
+  stage: number;
+  clearBonus: number;
+  killed: number;
+  spawned: number;
+  killPct: number;
+  killBonus: number;
+  noDeath: boolean;
+  noDeathBonus: number;
+  bestChain: number;
+}
+
+/** Kills within this many seconds of each other keep a chain going. */
+export const CHAIN_WINDOW = 2.5;
+/** Every this many chained kills adds 1 to the score multiplier (max x8). */
+const CHAIN_STEP = 8;
+const CHAIN_MAX_MULT = 8;
 
 /** Visual parameters for a projectile hitting a boss turret or hull. */
 interface BossImpactFx {
@@ -66,6 +87,15 @@ export class Game {
   victory = false;
   weaponUpgradeCooldown = 0;
   isReadyPhase = false;
+  /** Kill chain: consecutive kills each within CHAIN_WINDOW of the last. */
+  chain = 0;
+  chainTimer = 0;
+  bestChain = 0;
+  /** Per-stage tallies for the clear card. */
+  private stageDeaths = 0;
+  private stageKills = 0;
+  private stageBestChain = 0;
+  private bossIntroShown = false;
   /** Counts down to the next catch-up weapon drop during a boss fight. */
   private bossAidTimer = 0;
   static readonly BOSS_AID_INTERVAL = 25;
@@ -76,6 +106,8 @@ export class Game {
 
   /** True while the pause menu is up (sim, timers and audio frozen). */
   paused = false;
+  /** Set while a menu (e.g. options) is open over the pause screen, so Esc doesn't resume. */
+  pauseLocked = false;
   /** True when the player quit to the menu; the loop idles until the next reset(). */
   stopped = true;
 
@@ -94,7 +126,7 @@ export class Game {
   onMissileCooldownUpdate: (cooldown: number, maxCooldown: number) => void = () => {};
   onWeaponLevelUpdate: (level: number) => void = () => {};
   onStageUpdate: (stage: number) => void = () => {};
-  onStageClear: (clearedStage: number) => void = () => {};
+  onStageClear: (tally: StageTally) => void = () => {};
   onBossHpUpdate: (bossData: { active: boolean; hp: number; maxHp: number; name: string; isExploding: boolean } | null) => void = () => {};
   onAsteroidWarningUpdate: (warning: 'field' | 'storm' | 'mines' | null) => void = () => {};
   onMissileWarningUpdate: (active: boolean) => void = () => {};
@@ -102,6 +134,8 @@ export class Game {
   onReadyChange: (showing: boolean) => void = () => {};
   onPauseChange: (paused: boolean) => void = () => {};
   onCheckpoint: () => void = () => {};
+  onChainUpdate: (chain: number, multiplier: number) => void = () => {};
+  onBossIntro: (name: string) => void = () => {};
 
   reset(
     hardcoreMode = false, shipType = 'player', laserColor = 'bulletPlayer', startStage = 1,
@@ -126,6 +160,11 @@ export class Game {
     this.setPaused(false);
 
     this.score = 0;
+    this.chain = 0;
+    this.chainTimer = 0;
+    this.bestChain = 0;
+    this.resetStageTally();
+    this.onChainUpdate(0, 1);
     this.lives = hardcoreMode ? 1 : Difficulty.current.lives;
     this.currentStage = startStage;
     this.gameOver = false;
@@ -205,11 +244,40 @@ export class Game {
       difficulty: this.difficulty, hardcore: hardcoreMode, startStage, continued: !!opts.continued,
     });
     Telemetry.startStage(this.simTime, startStage, fromCheckpoint);
+    Music.play(`stage${startStage}` as TrackId);
+  }
+
+  private resetStageTally() {
+    this.stageDeaths = 0;
+    this.stageKills = 0;
+    this.stageBestChain = 0;
+    this.bossIntroShown = false;
+  }
+
+  /** Score multiplier from the current chain. */
+  get multiplier(): number {
+    return Math.min(CHAIN_MAX_MULT, 1 + Math.floor(this.chain / CHAIN_STEP));
+  }
+
+  private extendChain() {
+    this.chain++;
+    this.chainTimer = CHAIN_WINDOW;
+    if (this.chain > this.bestChain) this.bestChain = this.chain;
+    if (this.chain > this.stageBestChain) this.stageBestChain = this.chain;
+    this.onChainUpdate(this.chain, this.multiplier);
+  }
+
+  private breakChain() {
+    if (this.chain === 0) return;
+    this.chain = 0;
+    this.chainTimer = 0;
+    this.onChainUpdate(0, 1);
   }
 
   /** Quit to menu: stop simulating and drop any pending events. */
   stop() {
     Telemetry.endRun(this.simTime, 'quit', this.score);
+    Music.stop();
     this.scheduler.clear();
     this.setPaused(false);
     this.stopped = true;
@@ -310,6 +378,7 @@ export class Game {
   private lastBossExploding = false;
 
   addScreenShake(magnitude: number, duration: number) {
+    if (!Settings.current.screenShake) return;
     this.shakeMagnitude = magnitude;
     this.shakeDuration = duration;
   }
@@ -330,7 +399,7 @@ export class Game {
 
     if (this.stopped || this.gameOver || this.victory) return;
 
-    if (InputManager.consumePauseToggle()) this.togglePause();
+    if (InputManager.consumePauseToggle() && !this.pauseLocked) this.togglePause();
     if (this.paused) return; // last rendered frame stays on screen
 
     // Hit-stop (micro-freeze) for impact weight: sim frozen, effects keep moving.
@@ -382,6 +451,10 @@ export class Game {
 
     if (this.weaponUpgradeCooldown > 0) {
       this.weaponUpgradeCooldown -= activeDt;
+    }
+    if (this.chainTimer > 0) {
+      this.chainTimer -= activeDt;
+      if (this.chainTimer <= 0) this.breakChain();
     }
 
     this.level.update(activeDt, this.particles, this.player);
@@ -480,7 +553,14 @@ export class Game {
   /** Checkpoint and boss-spawn bookkeeping, once per step. */
   private trackProgress() {
     const level = this.level;
-    if (level.bossActive) Telemetry.bossSpawned(this.simTime, this.player.weaponLevel);
+    if (level.bossActive) {
+      Telemetry.bossSpawned(this.simTime, this.player.weaponLevel);
+      if (!this.bossIntroShown && level.boss) {
+        this.bossIntroShown = true;
+        Music.play('boss');
+        this.onBossIntro(level.boss.name);
+      }
+    }
     else this.bossAidTimer = Game.BOSS_AID_INTERVAL * 0.6; // first aid ~15 s into a fight
     if (!this.checkpointReached && this.player.active && level.distance >= level.checkpointDistance()) {
       this.checkpointReached = true;
@@ -516,23 +596,45 @@ export class Game {
       this.player.hyperspaceTimer = 0;
     }
 
+    const tally = this.tallyStage();
+    Music.fanfare();
     if (this.currentStage < this.maxStages) {
-      const clearedStage = this.currentStage;
-      this.addScore(5000 * clearedStage);
-
-      this.scheduler.after(2.5, () => this.onStageClear(clearedStage));
-      this.scheduler.after(5.0, () => this.advanceStage());
+      this.scheduler.after(2.5, () => this.onStageClear(tally));
+      this.scheduler.after(6.0, () => this.advanceStage());
     } else if (!this.victory) {
       this.scheduler.after(2.5, () => {
         this.addScore(20000);
         this.victory = true;
         Telemetry.endRun(this.simTime, 'victory', this.score);
+        Music.stop(2);
         this.onGameOver(true);
       });
     }
   }
 
+  /** Stage-clear bonuses: clear, kill %, no-death. Adds them to the score. */
+  private tallyStage(): StageTally {
+    const stage = this.currentStage;
+    const spawned = this.level.shipsSpawned;
+    const killed = Math.min(this.stageKills, spawned);
+    const killPct = spawned > 0 ? killed / spawned : 1;
+    const t: StageTally = {
+      stage,
+      clearBonus: 5000 * stage,
+      killed, spawned,
+      killPct,
+      killBonus: Math.floor(killPct * 100) * 50 * stage,
+      noDeath: this.stageDeaths === 0,
+      noDeathBonus: this.stageDeaths === 0 ? 10000 * stage : 0,
+      bestChain: this.stageBestChain,
+    };
+    this.addScore(t.clearBonus + t.killBonus + t.noDeathBonus);
+    return t;
+  }
+
   private advanceStage() {
+    this.resetStageTally();
+    Music.play(`stage${this.currentStage + 1}` as TrackId);
     this.currentStage++;
     this.level.setStage(this.currentStage);
     this.checkpointReached = false;
@@ -775,9 +877,16 @@ export class Game {
       this.particles.spawnExplosion(x, y, 0xffffff, 40);
       this.addScore(SCORE_GOLD_ASTEROID);
     } else {
-      this.addScore(killScore);
+      this.addScore(killScore * this.multiplier);
     }
+    this.extendChain();
+    if (e.fromWave) this.stageKills++;
     AchievementManager.recordEnemyKill();
+    // Heavy kills land with a beat of hit-stop and a jolt.
+    if (Game.isLargeExplosionType(e.type) && e.type !== 'asteroid_large') {
+      this.triggerHitStop(0.05);
+      this.addScreenShake(5, 0.12);
+    }
 
     if (e.type.startsWith('asteroid')) {
       // Rock dust rather than a fireball.
@@ -1023,6 +1132,7 @@ export class Game {
     if (!this.player.active || this.player.invulnTimer > 0) return;
 
     AchievementManager.recordHitTaken();
+    this.breakChain();
 
     if (this.player.hasShield) {
       this.player.hasShield = false;
@@ -1044,6 +1154,7 @@ export class Game {
 
   playerHit(cause: DeathCause = 'hazard') {
     const pl = this.player;
+    this.stageDeaths++;
     Telemetry.death(this.simTime, {
       stage: this.currentStage,
       distance: this.level.distance,
@@ -1144,6 +1255,7 @@ export class Game {
     this.scheduler.after(2.5, () => {
       this.gameOver = true;
       Telemetry.endRun(this.simTime, 'gameover', this.score);
+      Music.stop(1.5);
       this.onGameOver(false);
     });
   }

@@ -99,6 +99,8 @@ export class Level {
 
   // Wave director state (see Waves.ts)
   private waveIndex = 0;
+  /** Wave ships spawned this stage (for the stage-clear kill %). */
+  shipsSpawned = 0;
   private waveTimer = 0;
   private pendingSpawns: { delay: number; spec: SpawnSpec }[] = [];
 
@@ -407,6 +409,7 @@ export class Level {
     this.enemySpawnDelay = 2.0;
     this.waveIndex = 0;
     this.waveTimer = 0;
+    this.shipsSpawned = 0;
     this.pendingSpawns = [];
     this.subbossSpawned = false;
     this.blastDoorActive = false;
@@ -1065,6 +1068,8 @@ export class Level {
     if (spec.targetY !== undefined) e.targetY = spec.targetY;
     if (spec.dir !== undefined) e.peelDir = spec.dir;
     this.toughen(e);
+    e.fromWave = true;
+    this.shipsSpawned++;
     // A short grace before the first shot, so ships don't fire the instant they appear.
     e.fireCooldown = 0.5 + Math.random() * 0.8;
     this.enemies.push(e);

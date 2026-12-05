@@ -76,14 +76,14 @@ export class BulletManager {
       transparent: true,
       depthWrite: false,
       alphaTest: 0.05,
-      blending: THREE.AdditiveBlending
+      blending: THREE.NormalBlending
     });
     this.materialIonLaser = new THREE.MeshBasicMaterial({
       map: AssetManager.getTexture('bulletIonLaser'),
       transparent: true,
       depthWrite: false,
       alphaTest: 0.05,
-      blending: THREE.AdditiveBlending
+      blending: THREE.NormalBlending
     });
     this.materialTurretMissile = new THREE.MeshBasicMaterial({
       map: AssetManager.getTexture('missile'),
@@ -138,7 +138,7 @@ export class BulletManager {
     } else if (isIonLaser) {
       b.mesh.material = this.materialIonLaser;
       b.mesh.rotation.z = Math.atan2(vy, vx);
-      b.mesh.scale.set(1.5, 1.3, 1);
+      b.mesh.scale.set(1.5, 1.4, 1);
     } else if (isTurretLaser) {
       b.mesh.material = this.materialTurretLaser;
       b.mesh.rotation.z = Math.atan2(vy, vx);
@@ -162,7 +162,12 @@ export class BulletManager {
   update(dt: number, cameraX: number, playerPos?: THREE.Vector3) {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
-      if (!b.active) continue;
+      // Bullets deactivated by a hit go back to the pool here (they used to
+      // linger in the list, leaking a hidden mesh per hit until stage reset).
+      if (!b.active) {
+        this.destroy(i);
+        continue;
+      }
 
       // Homing logic for enemy missiles (e.g. 20% steering effect)
       if (!b.isPlayer && b.homingFactor && b.homingFactor > 0 && playerPos) {

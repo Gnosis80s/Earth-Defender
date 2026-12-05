@@ -2919,46 +2919,44 @@ export class AssetManager {
     return this.createTextureFromCanvas(canvas);
   }
 
+  /**
+   * Every enemy shot shares one high-contrast look so it reads on any stage:
+   * a pale outer halo (shows on dark tunnels and space), a near-black rim
+   * (shows on explosions and bright sky), a hot-magenta body that no
+   * background, explosion or player shot uses, and a white-hot core.
+   */
+  private static readonly ENEMY_SHOT = {
+    halo: 'rgba(255, 236, 250, 0.95)',
+    rim: '#1a0010',
+    body: ['#ffffff', '#ffd1f2', '#ff3fc8', '#b8007a'],
+  };
+
   private static generateEnemyBullet() {
     const canvas = document.createElement('canvas');
     canvas.width = 26;
     canvas.height = 18;
     const ctx = canvas.getContext('2d')!;
+    const c = this.ENEMY_SHOT;
 
-    // 16-Bit High-Contrast Arcade Enemy Orb / Needle (Cave / Raiden style)
-    // 1. Deep Silhouette Outer Edge (High Contrast against stars, explosions & dust)
-    ctx.fillStyle = '#050209';
-    ctx.beginPath();
-    ctx.ellipse(13, 9, 12, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 2. High-Voltage Warning Aura (Neon Crimson / Hot Pink)
-    const auraGrad = ctx.createRadialGradient(13, 9, 2, 13, 9, 10.5);
-    auraGrad.addColorStop(0, '#ffffff');
-    auraGrad.addColorStop(0.2, '#fde047'); // Radiant Electric Yellow
-    auraGrad.addColorStop(0.5, '#f97316'); // Blazing Amber Orange
-    auraGrad.addColorStop(0.85, '#e11d48'); // Neon Rose Red
-    auraGrad.addColorStop(1, '#881337'); // Dark Crimson Contour
-    ctx.fillStyle = auraGrad;
-    ctx.beginPath();
-    ctx.ellipse(13, 9, 10.5, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 3. Dense Inner Kinetic Core
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.ellipse(13, 9, 6.5, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 4. White-Hot Intense Specular Spark
+    const ellipse = (rx: number, ry: number, fill: string | CanvasGradient) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.ellipse(13, 9, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    ellipse(12.5, 8.5, c.halo);
+    ellipse(11.3, 7.3, c.rim);
+    const g = ctx.createRadialGradient(12, 9, 0.5, 13, 9, 10);
+    g.addColorStop(0, c.body[0]);
+    g.addColorStop(0.28, c.body[1]);
+    g.addColorStop(0.6, c.body[2]);
+    g.addColorStop(1, c.body[3]);
+    ellipse(9.8, 6, g);
+    // White-hot core, nudged toward the leading (left) tip.
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.ellipse(12.5, 8.5, 3.5, 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(11, 9, 3.6, 2.4, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Directional Energy Tip
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(4, 8, 3, 2);
 
     return this.createTextureFromCanvas(canvas);
   }
@@ -3528,73 +3526,42 @@ export class AssetManager {
     return this.createTextureFromCanvas(canvas);
   }
 
-  private static generateTurretLaser() {
+  /** Elongated enemy shot (turret and ion lasers), same palette as the orb. Tip points right. */
+  private static generateEnemySpindle() {
     const canvas = document.createElement('canvas');
-    canvas.width = 28;
-    canvas.height = 12;
+    canvas.width = 30;
+    canvas.height = 14;
     const ctx = canvas.getContext('2d')!;
-
-    // 16-Bit Heavy Plasma Beam Spindle (Magenta / Crimson)
-    // Outer Plasma Corona
-    const corona = ctx.createLinearGradient(0, 6, 28, 6);
-    corona.addColorStop(0, 'rgba(168, 85, 247, 0)');
-    corona.addColorStop(0.3, '#d946ef');
-    corona.addColorStop(0.8, '#f43f5e');
-    corona.addColorStop(1, '#ffffff');
-    ctx.fillStyle = corona;
-    ctx.beginPath();
-    ctx.moveTo(27, 6);
-    ctx.lineTo(8, 1);
-    ctx.lineTo(0, 6);
-    ctx.lineTo(8, 11);
-    ctx.closePath();
-    ctx.fill();
-
-    // Dense High-Energy Core
-    ctx.fillStyle = '#fae8ff';
-    ctx.fillRect(8, 3, 16, 6);
+    const c = this.ENEMY_SHOT;
+    const spindle = (inset: number, fill: string | CanvasGradient) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(29.5 - inset, 7);
+      ctx.lineTo(9, 0.5 + inset);
+      ctx.lineTo(0.5 + inset, 7);
+      ctx.lineTo(9, 13.5 - inset);
+      ctx.closePath();
+      ctx.fill();
+    };
+    spindle(0, c.halo);
+    spindle(1.3, c.rim);
+    const g = ctx.createLinearGradient(2, 7, 28, 7);
+    g.addColorStop(0, c.body[3]);
+    g.addColorStop(0.45, c.body[2]);
+    g.addColorStop(1, c.body[1]);
+    spindle(2.6, g);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(12, 4, 14, 4);
-
-    // Tip Specular Diamond
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(24, 5, 3, 2);
+    ctx.fillRect(11, 5.5, 14, 3);
 
     return this.createTextureFromCanvas(canvas);
   }
 
+  private static generateTurretLaser() {
+    return this.generateEnemySpindle();
+  }
+
   private static generateIonLaser() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 28;
-    canvas.height = 12;
-    const ctx = canvas.getContext('2d')!;
-
-    // 16-Bit Supercharged Ion Beam (Cyan / Azure)
-    const corona = ctx.createLinearGradient(0, 6, 28, 6);
-    corona.addColorStop(0, 'rgba(6, 182, 212, 0)');
-    corona.addColorStop(0.3, '#06b6d4');
-    corona.addColorStop(0.8, '#38bdf8');
-    corona.addColorStop(1, '#ffffff');
-    ctx.fillStyle = corona;
-    ctx.beginPath();
-    ctx.moveTo(27, 6);
-    ctx.lineTo(8, 1);
-    ctx.lineTo(0, 6);
-    ctx.lineTo(8, 11);
-    ctx.closePath();
-    ctx.fill();
-
-    // Dense Ion Core
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(8, 3, 16, 6);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(12, 4, 14, 4);
-
-    // Tip Specular Diamond
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(24, 5, 3, 2);
-
-    return this.createTextureFromCanvas(canvas);
+    return this.generateEnemySpindle();
   }
 
   private static generateBlastDoorTop() {

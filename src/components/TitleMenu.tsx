@@ -31,6 +31,10 @@ interface Props {
   onStart: (stage: number) => void;
   onStory: () => void;
   onAwards: () => void;
+  onOptions: () => void;
+  onScores: () => void;
+  /** A modal is open over the title: ignore the Enter-to-start shortcut. */
+  modalOpen?: boolean;
 }
 
 const SHIPS = [
@@ -110,7 +114,10 @@ export function TitleMenu(p: Props) {
 
   // Enter starts the selected stage, like pressing START on a cabinet.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.code === 'Enter' || e.code === 'NumpadEnter') p.onStart(stage); };
+    const onKey = (e: KeyboardEvent) => {
+      if (p.modalOpen) return;
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') p.onStart(stage);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [stage, p]);
@@ -150,6 +157,8 @@ export function TitleMenu(p: Props) {
             <div className="grid grid-cols-2 gap-3">
               <PxButton onClick={p.onStory} className="py-3 text-[10px] text-sky-200">STORY</PxButton>
               <PxButton onClick={p.onAwards} className="py-3 text-[10px] text-sky-200">AWARDS</PxButton>
+              <PxButton onClick={p.onScores} className="py-3 text-[10px] text-amber-200">TOP 10</PxButton>
+              <PxButton onClick={p.onOptions} className="py-3 text-[10px] text-sky-200">OPTIONS</PxButton>
             </div>
 
             <Frame tone="dim" className="px-4 py-3 flex items-center justify-between">

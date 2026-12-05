@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Frame, PixelWord } from './ui/Pixel';
 import { stageName, stageNo } from '../game/stages';
+import type { StageTally } from '../game/Game';
 
 /** "STAGE 01 · EARTH CITY / READY" card. Light dim only: the scene stays visible. */
 export function ReadyCard({ stage }: { stage: number }) {
@@ -52,10 +53,10 @@ export function BossBar({ boss }: { boss: BossData }) {
       <Frame tone="red" className="p-[0.3em]">
         <div className="relative h-[0.85em] bg-[#12040a] overflow-hidden">
           {/* Damage ghost (lags) */}
-          <div className="absolute inset-y-0 left-0 bg-[#ffe9c9]" style={{ width: `${pct}%`, transition: 'width 0.55s steps(10) 0.25s' }} />
+          <div className="px-sweep absolute inset-y-0 left-0 bg-[#ffe9c9]" style={{ width: `${pct}%`, transition: 'width 0.55s steps(10) 0.25s' }} />
           {/* Real health */}
           <div
-            className={`absolute inset-y-0 left-0 ${low && !boss.isExploding ? 'px-blink-fast' : ''}`}
+            className={`px-sweep absolute inset-y-0 left-0 ${low && !boss.isExploding ? 'px-blink-fast' : ''}`}
             style={{ width: `${pct}%`, background: fill, transition: 'width 80ms steps(2)' }}
           />
           {/* Segment notches */}
@@ -84,25 +85,56 @@ function useCountUp(target: number, ms = 1100, delay = 350) {
 }
 
 /** Stage-clear card: slides in, tallies the bonus, announces the next stage. */
-export function StageClearCard({ stage, bonus }: { stage: number; bonus: number }) {
-  const shown = useCountUp(bonus);
+export function StageClearCard({ tally }: { tally: StageTally }) {
+  // Rows count up one after another, like an arcade results screen.
+  const clear = useCountUp(tally.clearBonus, 700, 300);
+  const kills = useCountUp(tally.killBonus, 700, 900);
+  const nodeath = useCountUp(tally.noDeathBonus, 700, 1500);
+  const total = tally.clearBonus + tally.killBonus + tally.noDeathBonus;
+  const shownTotal = useCountUp(total, 500, 2100);
+  const stage = tally.stage;
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none bg-black/35">
-      <div className="px-slide-in w-[66%]">
-        <Frame tone="amber" className="px-[1.6em] py-[1.4em] flex flex-col items-center gap-[0.9em]">
+      <div className="px-slide-in w-[70%]">
+        <Frame tone="amber" className="px-[1.6em] py-[1.3em] flex flex-col items-center gap-[0.75em]">
           <div className="font-pixel text-[0.7em] text-amber-300 tracking-[0.2em]">STAGE {stageNo(stage)} · {stageName(stage)}</div>
           <PixelWord text="CLEAR!" style="gold" scale={2} shear={4} height="3.2em" />
           <div className="w-full h-[0.2em] bg-amber-400/40" />
-          <div className="w-full flex justify-between font-pixel text-[0.7em]">
-            <span className="text-slate-300">CLEAR BONUS</span>
-            <span className="text-amber-200">+{shown.toLocaleString()}</span>
+          <Row label="CLEAR BONUS" value={`+${clear.toLocaleString()}`} />
+          <Row
+            label={`KILLS ${tally.killed}/${tally.spawned} · ${Math.round(tally.killPct * 100)}%`}
+            value={`+${kills.toLocaleString()}`}
+            hot={tally.killPct >= 0.9}
+          />
+          <Row
+            label={tally.noDeath ? 'NO-DEATH BONUS' : 'NO-DEATH BONUS · LOST A LIFE'}
+            value={tally.noDeath ? `+${nodeath.toLocaleString()}` : '--'}
+            hot={tally.noDeath}
+            dim={!tally.noDeath}
+          />
+          <Row label="BEST CHAIN" value={String(tally.bestChain)} dim />
+          <div className="w-full h-[0.15em] bg-amber-400/30" />
+          <div className="w-full flex justify-between font-pixel text-[0.8em]">
+            <span className="text-amber-300">TOTAL</span>
+            <span className="text-white">+{shownTotal.toLocaleString()}</span>
           </div>
-          <div className="w-full flex justify-between font-pixel text-[0.6em]">
-            <span className="text-slate-400">NEXT</span>
-            <span className="text-cyan-300"><span className="px-blink">▶</span> {stageNo(stage + 1)} {stageName(stage + 1)}</span>
-          </div>
+          {stage < 5 && (
+            <div className="w-full flex justify-between font-pixel text-[0.55em]">
+              <span className="text-slate-400">NEXT</span>
+              <span className="text-cyan-300"><span className="px-blink">▶</span> {stageNo(stage + 1)} {stageName(stage + 1)}</span>
+            </div>
+          )}
         </Frame>
       </div>
+    </div>
+  );
+}
+
+function Row({ label, value, hot = false, dim = false }: { label: string; value: string; hot?: boolean; dim?: boolean }) {
+  return (
+    <div className="w-full flex justify-between font-pixel text-[0.6em]">
+      <span className={dim ? 'text-slate-500' : 'text-slate-300'}>{label}</span>
+      <span className={hot ? 'text-emerald-300' : dim ? 'text-slate-400' : 'text-amber-200'}>{value}</span>
     </div>
   );
 }

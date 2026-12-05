@@ -4,6 +4,7 @@ import { AssetManager } from '../AssetManager';
 import { BulletManager } from '../BulletManager';
 import { ParticleManager } from '../ParticleManager';
 import { SoundManager } from '../SoundManager';
+import { strobe, hitFlash } from '../Settings';
 
 export interface BossTurret {
   id: number;
@@ -219,7 +220,7 @@ export class Boss extends Entity {
 
       if (isCritical) {
         // Red alert flash strobe when under 10% health
-        const flashPhase = Math.floor(time * 26) % 2 === 0;
+        const flashPhase = strobe(time, 26);
         if (mat) mat.color.set(flashPhase ? 0xff1133 : 0xffffff);
       } else {
         if (mat && mat.color.getHex() !== 0xffffff) mat.color.set(0xffffff);
@@ -227,14 +228,14 @@ export class Boss extends Entity {
 
       // White hit-flash, strobed and softer than regular enemies: the boss
       // is under near-constant fire and must not wash out.
-      this.setFlash(this.damageFlashTimer > 0 ? (Math.floor(time * 30) % 2 === 0 ? 0.55 : 0.15) : 0);
+      this.setFlash(this.damageFlashTimer > 0 ? hitFlash(time, 0.55, 0.15) : 0);
 
       // Check turrets for <10% health flashing
       for (const t of this.turrets) {
         if (!t.active) continue;
         const tMat = t.mesh.material as THREE.MeshBasicMaterial;
         if (t.hp > 0 && (t.hp / t.maxHp) <= 0.10) {
-          const tFlash = Math.floor(time * 26) % 2 === 0;
+          const tFlash = strobe(time, 26);
           if (tMat) tMat.color.set(tFlash ? 0xff3300 : 0xffffff);
         } else {
           if (tMat && tMat.color.getHex() !== 0xffffff) tMat.color.set(0xffffff);
