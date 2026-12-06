@@ -52,8 +52,8 @@ const MISSILE2_BOSS_FX: BossImpactFx = { turretColor: 0x00ffff, turretCount: 28,
 /** Score values for kills (bosses and stage clears are scored elsewhere). */
 const SCORE_BULLET_KILL = 100;
 const SCORE_MISSILE_KILL = 150;
-/** Global scale on random power-up drops (0.7 = 30% fewer than the original tuning). */
-const DROP_RATE_SCALE = 0.7;
+/** Global scale on random power-up drops (0.55 = 45% fewer than the original tuning). */
+const DROP_RATE_SCALE = 0.55;
 const SCORE_GOLD_ASTEROID = 2000;
 
 export class Game {
