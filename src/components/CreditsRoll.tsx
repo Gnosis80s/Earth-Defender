@@ -90,7 +90,6 @@ export function CreditsRoll({ stats, onDone }: { stats: CreditsStats; onDone: ()
         <div className="flex flex-col items-center gap-3">
           <PixelWord text="EARTH" style="chrome" scale={3} shear={5} shadow={2} height="clamp(48px, 9vh, 96px)" />
           <PixelWord text="DEFENDER" style="fire" scale={2} shadow={2} height="clamp(34px, 6.5vh, 68px)" />
-          <div className="text-[0.55em] text-cyan-300 tracking-[0.25em] mt-2">★ THE LAST STAND ★</div>
         </div>
 
         <div className="flex flex-col items-center gap-3 text-[0.6em] leading-[2] text-slate-200 max-w-[34em]">

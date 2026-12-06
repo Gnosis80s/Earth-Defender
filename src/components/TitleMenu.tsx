@@ -1,6 +1,6 @@
 /**
  * Title screen: pixel-art logo over a rising, lit Earth; start/story/awards
- * on the left, loadout (ship, beam, hardcore) and stage select on the right.
+ * on the left, loadout (ship, beam, difficulty, hardcore) on the right.
  * Uses the game's real sprites for ship, beam and power-up previews.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +8,6 @@ import { Frame, PixelWord, PxButton } from './ui/Pixel';
 import { AssetManager } from '../game/AssetManager';
 import { Powerup, PowerupType } from '../game/entities/Powerup';
 import { drawEarth } from '../game/art/Stage4Art';
-import { STAGES, stageNo } from '../game/stages';
 import { hash, bayer } from '../game/art/PixelArt';
 import { DIFFICULTIES, DifficultyId } from '../game/Difficulty';
 import { useGamepadPress } from './useGamepadPress';
@@ -91,7 +90,6 @@ export function drawStars(w = 480, h = 300): string {
 }
 
 export function TitleMenu(p: Props) {
-  const [stage, setStage] = useState(1);
   const [earth, setEarth] = useState<string | null>(null);
   const stars = useMemo(() => drawStars(), []);
 
@@ -114,21 +112,19 @@ export function TitleMenu(p: Props) {
     return () => (w.cancelIdleCallback ? w.cancelIdleCallback(id) : clearTimeout(id));
   }, []);
 
-  // Enter starts the selected stage, like pressing START on a cabinet.
+  // Enter starts the game, like pressing START on a cabinet.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (p.modalOpen) return;
-      if (e.code === 'Enter' || e.code === 'NumpadEnter') p.onStart(stage);
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') p.onStart(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stage, p]);
+  }, [p]);
 
-  // Gamepad: A or Start launches, D-pad / stick up and down pick the stage.
+  // Gamepad: A or Start launches.
   useGamepadPress((b) => {
-    if (b === 0 || b === 9) p.onStart(stage);
-    else if (b === 12) setStage((s) => Math.max(1, s - 1));
-    else if (b === 13) setStage((s) => Math.min(STAGES.length, s + 1));
+    if (b === 0 || b === 9) p.onStart(1);
   }, !p.modalOpen);
 
   const locked = (u: keyof Unlocks | null) => (u ? !p.unlocks[u] : false);
@@ -153,15 +149,14 @@ export function TitleMenu(p: Props) {
         <div className="flex flex-col items-center select-none" style={{ ['--t' as string]: 'clamp(2px, 0.85vh, 4px)' }}>
           <PixelWord text="EARTH" style="chrome" scale={3} shear={5} shadow={2} height="calc(28 * var(--t))" />
           <PixelWord text="DEFENDER" style="fire" scale={2} shadow={2} height="calc(20 * var(--t))" className="mt-[calc(1*var(--t))]" />
-          <div className="mt-3 text-[10px] sm:text-xs text-cyan-300 tracking-[0.25em]">★ THE LAST STAND ★</div>
         </div>
 
         <div className="w-full max-w-[940px] grid md:grid-cols-[1fr_1.15fr] gap-4">
           {/* Left: start + info */}
           <div className="flex flex-col gap-4">
-            <PxButton tone="amber" onClick={() => p.onStart(stage)} className="w-full py-5 text-base sm:text-lg text-amber-200">
+            <PxButton tone="amber" onClick={() => p.onStart(1)} className="w-full py-5 text-base sm:text-lg text-amber-200">
               <span className="block">START MISSION</span>
-              <span className="block mt-2 text-[9px] text-amber-400/90 px-blink">PRESS ENTER / A · STAGE {stageNo(stage)}</span>
+              <span className="block mt-2 text-[9px] text-amber-400/90 px-blink">PRESS ENTER / A</span>
             </PxButton>
             <div className="grid grid-cols-2 gap-3">
               <PxButton onClick={p.onStory} className="py-3 text-[10px] text-sky-200">STORY</PxButton>
@@ -198,7 +193,7 @@ export function TitleMenu(p: Props) {
             </Frame>
           </div>
 
-          {/* Right: loadout + stage select */}
+          {/* Right: loadout */}
           <div className="flex flex-col gap-4">
             <Frame className="p-3">
               <div className="text-[9px] text-cyan-400 mb-2 px-1">SELECT SHIP</div>
@@ -274,23 +269,6 @@ export function TitleMenu(p: Props) {
                   <span className={p.hardcoreMode ? 'text-red-200 px-blink' : 'text-slate-500'}>{p.hardcoreMode ? 'ON' : 'OFF'}</span>
                 </PxButton>
               )}
-            </Frame>
-
-            <Frame className="p-3">
-              <div className="text-[9px] text-cyan-400 mb-2 px-1">STAGE SELECT</div>
-              <div className="flex flex-col gap-1.5">
-                {STAGES.map((s) => (
-                  <PxButton
-                    key={s.id}
-                    selected={stage === s.id}
-                    onClick={() => setStage(s.id)}
-                    className="pl-6 pr-3 py-2 flex items-center gap-3 text-left text-[9px]"
-                  >
-                    <span style={{ color: s.accent }}>{stageNo(s.id)}</span>
-                    <span className={stage === s.id ? 'text-white' : 'text-slate-300'}>{s.name}</span>
-                  </PxButton>
-                ))}
-              </div>
             </Frame>
           </div>
         </div>

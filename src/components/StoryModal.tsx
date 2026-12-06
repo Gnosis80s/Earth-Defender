@@ -84,7 +84,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({ onClose, onStartGame }) 
             className={`crawl-content ${fastForward ? 'crawl-fast' : 'crawl-normal'}`}
           >
             <div className="text-center font-black tracking-widest mb-12 uppercase text-yellow-300 text-lg sm:text-2xl drop-shadow-[0_0_15px_rgba(250,204,21,0.8)]">
-              EARTH DEFENDER : THE LAST STAND 
+              EARTH DEFENDER
             </div>
 
             <p className="text-xl sm:text-3xl font-extrabold text-amber-300 tracking-wider mb-8 leading-snug drop-shadow-[0_0_10px_rgba(245,158,11,0.6)]">
