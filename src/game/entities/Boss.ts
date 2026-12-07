@@ -21,10 +21,10 @@ export interface BossTurret {
 /** Boss names by stage, known before the boss is built (for the intro card). */
 export const BOSS_NAMES: Record<number, string> = {
   1: 'MECHA DREADNOUGHT',
-  2: 'CYBER CORE DESTROYER',
+  2: 'ASTEROID SENTINEL',
   3: 'SOLAR DOCK OVERLORD',
   4: 'VOID LEVIATHAN',
-  5: 'MOTHER BRAIN OVERLORD',
+  5: 'THE MOTHER BRAIN',
 };
 
 export class Boss extends Entity {
@@ -544,7 +544,7 @@ export class Boss extends Entity {
           this.fireCooldown = 0.35;
         }
       } else {
-        // Stage 4 Boss: Mother Brain Overlord
+        // Stage 4 Boss
         if (hpPercent > 0.5) {
           // Synaptic Spiral Pulses
           for (let i = 0; i < 14; i++) {

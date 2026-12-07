@@ -1446,7 +1446,7 @@ export class AssetManager {
       ctx.fillRect(118, 33, 4, 4);
       ctx.fillRect(118, 91, 4, 4);
     } else if (type === 2) {
-      // Stage 2 Boss: CYBER CORE (Assault Command Fortress)
+      // Stage 2 Boss (legacy generic art; the Asteroid Sentinel has its own)
       // 1. Dark Silhouette Outline
       ctx.fillStyle = '#020617';
       ctx.beginPath();
@@ -1732,7 +1732,7 @@ export class AssetManager {
       ctx.fillRect(82, 37, 8, 2);
       ctx.fillRect(82, 89, 8, 2);
     } else {
-      // Stage 5 Final Boss: MOTHER BRAIN OVERLORD (Biomechanical Cyber-Neural Core)
+      // Stage 5 Final Boss: The Mother Brain (Biomechanical Cyber-Neural Core)
       // 1. Heavy Armored Containment Chassis (Octagonal Cage)
       ctx.fillStyle = '#020617';
       ctx.beginPath();

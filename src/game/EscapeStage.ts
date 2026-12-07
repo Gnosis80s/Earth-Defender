@@ -8,7 +8,7 @@
  * entry shaft, bursts up through the lunar surface as the base goes up, and
  * flies home to Earth. Then the game is won.
  *
- * Just short of the shaft the run halts: the Shaft Warden, the base's last
+ * Just short of the shaft the run halts: the Gatekeeper, the base's last
  * security unit, holds the exit while the fire keeps surging behind. It has
  * to be destroyed before the ship can climb out.
  *
@@ -69,7 +69,7 @@ export interface EscapeHost {
   onSubBossHp(data: { active: boolean; hp: number; maxHp: number; name: string; isExploding: boolean } | null): void;
 }
 
-export const WARDEN_NAME = 'SHAFT WARDEN';
+export const WARDEN_NAME = 'THE GATEKEEPER';
 /** Where the run halts for the Warden: the shaft is on screen at the right. */
 export const WARDEN_STOP = ESCAPE_LENGTH - 150;
 
@@ -509,7 +509,7 @@ export class EscapeStage {
     }
   }
 
-  /** The Shaft Warden: halt the run, fight, then let the ship through. */
+  /** The Gatekeeper: halt the run, fight, then let the ship through. */
   private updateWarden(dt: number, host: EscapeHost, camX: number, d: number) {
     if (this.wardenState === 'none' && d >= WARDEN_STOP) {
       this.wardenState = 'fight';

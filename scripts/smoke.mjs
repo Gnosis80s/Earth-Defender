@@ -214,7 +214,7 @@ const PAGE_HARNESS = String.raw`
       G.stopped = true;
       G.player.isStage1Takeoff = false; G.player.isStage4Entry = false;
       G.isReadyPhase = false; G.onReadyChange(false);
-      // Stage 6: pose just before the Shaft Warden holds the exit.
+      // Stage 6: pose just before the Gatekeeper holds the exit.
       G.level.distance = stage === 6 ? G.level.bossDistance - 160 : G.level.bossDistance - 5;
       G.camera.position.x = G.level.distance;
       G.player.mesh.position.set(G.camera.position.x - 250, 0, 0);

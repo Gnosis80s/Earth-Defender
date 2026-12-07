@@ -600,7 +600,7 @@ export class Enemy extends Entity {
   private wardenVolley = 0;
 
   /**
-   * The Shaft Warden cycles three attacks: a fan from the gun pods, an aimed
+   * The Gatekeeper (Stage 6) cycles three attacks: a fan from the gun pods, an aimed
    * burst from the lens, and (once below half health) a slow ring to weave
    * through. Each leaves a clear gap; the pace picks up when enraged.
    */

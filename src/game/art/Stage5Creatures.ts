@@ -106,7 +106,8 @@ export function drawGatekeeper(): HTMLCanvasElement {
 }
 
 /**
- * Shaft Warden (128): the base's last security unit, scorched by the fire.
+ * Warden (128), shown in game as THE GATEKEEPER (Stage 6 boss, not the stage 5
+ * sub-boss above): the base's last security unit, scorched by the fire.
  * A heavy octagonal core on a thruster block, gun pods above and below on
  * steel arms, armour cheeks and a red sensor lens up front.
  */
