@@ -8,7 +8,7 @@ import { ParticleManager } from '../ParticleManager';
 import { SoundManager } from '../SoundManager';
 import { WORM_HEAD, WORM_SEG, WORM_TAIL } from '../art/Stage4Props';
 
-type State = 'hidden' | 'arcTele' | 'arc' | 'rearRise' | 'rearSway' | 'rearDive';
+type State = 'hidden' | 'arcTele' | 'arc' | 'rearTele' | 'rearRise' | 'rearSway' | 'rearDive';
 
 /** The lunar ground line: anything below is clipped (inside the regolith). */
 const GROUND_Y = -205;
@@ -19,7 +19,10 @@ const GRAVITY = 440;
 /**
  * Stage 4 boss: the Void Leviathan, a bio-mechanical worm that guards the
  * way into the Moon. It lives in the regolith: everything below the ground
- * line is clipped away, so it really does burrow.
+ * line is clipped away, so it really does burrow. Between attacks it keeps
+ * tunnelling underground (the body follows the head's path, so it slides
+ * into its hole and comes out of the next one) with a trail of dust on the
+ * surface above it, so it never jumps from place to place.
  *
  * - Arc: dust boils up and the ground shakes where it will breach (about a
  *   second of warning), then it bursts out and arcs across the sky and dives
@@ -57,6 +60,8 @@ export class VoidLeviathan extends Boss {
   private popIdx = 0;
   private popT = 0;
   private game: any = null;
+  /** Where the head is tunnelling to while underground. */
+  private burrowX = 0; private burrowY = 0;
 
   constructor(scene: THREE.Scene, x: number, y: number) {
     super(scene, x, GROUND_Y - 200, 4, WORM_HEAD.w, WORM_HEAD.h);
@@ -84,6 +89,7 @@ export class VoidLeviathan extends Boss {
     for (let k = 0; k < SEGS; k++) this.segs.push(mk('boss4_segment', WORM_SEG, 9));
     this.tail = mk('boss4_tail', WORM_TAIL, 8);
     this.reseedTrail(x, GROUND_Y - 200);
+    this.burrowX = x; this.burrowY = GROUND_Y - 140;
     this.placeBody();
   }
 
@@ -135,6 +141,7 @@ export class VoidLeviathan extends Boss {
 
     switch (this.state) {
       case 'hidden': {
+        this.burrow(dt, this.burrowX, this.burrowY, this.stateT, particles);
         if (this.stateT > 0) return;
         const cycle = phase === 1 ? ['arc'] : phase === 2 ? ['arc', 'rear'] : ['arc', 'rear', 'arc'];
         const next = cycle[this.attackIdx++ % cycle.length];
@@ -150,6 +157,7 @@ export class VoidLeviathan extends Boss {
           if (Math.random() < 0.3) particles.spawnSparks(this.x0 + (Math.random() - 0.5) * 30, GROUND_Y + 4, Math.PI / 2, 0x8f96a1, 3);
         }
         if (Math.random() < 0.35) game?.addScreenShake?.(2.5, 0.1);
+        this.burrow(dt, this.x0 - this.dir * 24, GROUND_Y - 70, this.stateT, particles);
         if (this.stateT <= 0) this.launchArc(phase, particles, game);
         return;
       }
@@ -181,10 +189,19 @@ export class VoidLeviathan extends Boss {
           this.landed = true;
           this.dust(h.x, particles, game, 0.7);
         }
-        const tailPt = this.trailAt((SEGS + 1) * SPACING);
-        if (this.arcVy < 0 && tailPt.y < GROUND_Y - 30) {
-          this.setState('hidden', phase === 3 ? 0.6 : 1.0);
+        // Once the last body segment is fully under the surface, tunnel on.
+        const lastSeg = this.trailAt(SEGS * SPACING);
+        if (this.arcVy < 0 && lastSeg.y < GROUND_Y - WORM_SEG / 2 - 4) {
+          this.enterHidden(phase === 3 ? 0.6 : 1.0);
         }
+        return;
+      }
+
+      case 'rearTele': {
+        if (particles && Math.random() < 0.5) particles.spawnSmoke(this.rearX + (Math.random() - 0.5) * 60, GROUND_Y + 4 + Math.random() * 8);
+        if (Math.random() < 0.3) game?.addScreenShake?.(2, 0.1);
+        this.burrow(dt, this.rearX, GROUND_Y - 90, this.stateT, particles);
+        if (this.stateT <= 0) this.beginRearRise(game);
         return;
       }
 
@@ -223,7 +240,8 @@ export class VoidLeviathan extends Boss {
           game?.level?.blastDoor?.close?.();
           this.bodyMode = 'trail';
           this.reseedTrail(h.x, h.y);
-          this.setState('hidden', 1.0);
+          this.arcVx = 0; this.arcVy = -260;
+          this.enterHidden(1.0);
         }
         return;
       }
@@ -235,6 +253,41 @@ export class VoidLeviathan extends Boss {
   private setState(s: State, t: number) {
     this.state = s;
     this.stateT = t;
+  }
+
+  /** Go quiet underground, still tunnelling onward and down. */
+  private enterHidden(t: number) {
+    const h = this.mesh.position;
+    const fwd = Math.abs(this.arcVx) > 20 ? Math.sign(this.arcVx) : this.dir;
+    this.burrowX = h.x + fwd * 170;
+    this.burrowY = GROUND_Y - 150;
+    this.setState('hidden', t);
+  }
+
+  /**
+   * Move the head underground toward (tx, ty), arriving in about `timeLeft`
+   * seconds, steering smoothly so the body (which follows the head's path)
+   * curves through the rock instead of jumping. Dust kicks up on the surface
+   * above it while it runs shallow.
+   */
+  private burrow(dt: number, tx: number, ty: number, timeLeft: number, particles?: ParticleManager) {
+    const h = this.mesh.position;
+    const dx = tx - h.x, dy = ty - h.y, d = Math.hypot(dx, dy);
+    const speed = Math.min(950, Math.max(240, d / Math.max(0.15, timeLeft)));
+    const wantVx = d > 1 ? (dx / d) * speed : 0, wantVy = d > 1 ? (dy / d) * speed : 0;
+    const k = Math.min(1, 5 * dt);
+    this.arcVx += (wantVx - this.arcVx) * k;
+    this.arcVy += (wantVy - this.arcVy) * k;
+    h.x += this.arcVx * dt;
+    h.y += this.arcVy * dt;
+    // Stay under the surface until it means to breach.
+    if (h.y > GROUND_Y - 40) { h.y = GROUND_Y - 40; if (this.arcVy > 0) this.arcVy = 0; }
+    this.pushTrail();
+    // A rumbling furrow of dust marks it moving under the regolith.
+    const p = particles ?? this.game?.particles;
+    if (p && h.y > GROUND_Y - 150 && Math.hypot(this.arcVx, this.arcVy) > 120 && Math.random() < 0.3) {
+      p.spawnSmoke(h.x + (Math.random() - 0.5) * 30, GROUND_Y + 2 + Math.random() * 6);
+    }
   }
 
   private startArcTele(cameraX: number, playerPos?: THREE.Vector3) {
@@ -250,14 +303,16 @@ export class VoidLeviathan extends Boss {
   }
 
   private launchArc(phase: number, particles?: ParticleManager, game?: any) {
-    const startY = GROUND_Y - 40;
+    // Breach from wherever the tunnel brought it: no teleport, the body is
+    // already strung out along its underground path behind the head.
+    const h = this.mesh.position;
+    this.x0 = h.x;
+    const startY = h.y;
     const apex = phase === 3 ? 170 : 130;
     this.arcVy = Math.sqrt(2 * GRAVITY * (apex - startY));
     const T = (2 * this.arcVy) / GRAVITY;
     this.arcVx = (this.x1 - this.x0) / T;
-    this.mesh.position.set(this.x0, startY, 0);
     this.bodyMode = 'trail';
-    this.reseedTrail(this.x0, startY);
     this.fired = false;
     this.landed = false;
     this.tick = 0.4;
@@ -280,9 +335,19 @@ export class VoidLeviathan extends Boss {
     // Rise out of the factory hatch when it's on screen; otherwise burst from the ground.
     this.rearX = door && Math.abs(door.x - (cameraX + 150)) < 260 ? door.x : cameraX + 260;
     if (door && this.rearX === door.x) door.open?.();
-    this.mesh.position.set(this.rearX, GROUND_Y - 60, 0);
+    // Tunnel under the spot first (the hatch grinds open meanwhile).
+    this.setState('rearTele', 0.8);
+    SoundManager.playExplosion('small', 0.4);
+  }
+
+  private beginRearRise(game?: any) {
+    // The whole body is underground here, so switching it to the rearing
+    // column (hanging from below the hole) can't be seen.
+    const h = this.mesh.position;
     this.bodyMode = 'column';
     this.columnBase.set(this.rearX, GROUND_Y - 40);
+    h.x = this.rearX;
+    h.y = Math.min(h.y, GROUND_Y - 60);
     this.swayT = 0;
     this.setState('rearRise', 99);
     this.dust(this.rearX, undefined, game, 0.8);
@@ -326,10 +391,11 @@ export class VoidLeviathan extends Boss {
     const last = this.trail[0];
     const d = Math.hypot(h.x - last.x, h.y - last.y);
     if (d < 2) return;
-    // Insert evenly spaced points so fast moves don't stretch the body.
+    // Insert points exactly 2 units apart (oldest first, so trail[0] ends up
+    // within 2 units of the head) so the body keeps its length at any speed.
     const n = Math.floor(d / 2);
-    for (let i = n; i >= 1; i--) {
-      const t = i / n;
+    for (let i = 1; i <= n; i++) {
+      const t = (i * 2) / d;
       this.trail.unshift({ x: last.x + (h.x - last.x) * t, y: last.y + (h.y - last.y) * t });
     }
     this.trail.length = Math.min(this.trail.length, ((SEGS + 2) * SPACING) / 2 + 4);
