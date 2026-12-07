@@ -27,9 +27,10 @@ const CORE_Y = FORTRESS_H / 2 - FORTRESS_CORE.y;
  *   is the window to hit the core (x1.6). Hits on the closed shutter do half
  *   damage.
  * Phase 2 (60-30%): the shutter is blown off and the core stays exposed. It
- *   alternates bigger rock volleys with a rotating bullet spiral.
- * Phase 3 (<30%): the hull cracks open. Adds a meteor storm (rocks raining
- *   in from the top-right after a warning), and everything speeds up.
+ *   cycles bigger rock volleys, a meteor storm (rocks raining in from the
+ *   top-right after a warning, some aimed at the player) and a bullet spiral.
+ * Phase 3 (<30%): the hull cracks open. The storm gets denser, the spiral
+ *   gains an arm, and everything speeds up.
  *
  * Turrets fire aimed shots throughout; destroying them reduces the pressure.
  * Every attack is telegraphed and followed by a short rest.
@@ -56,7 +57,7 @@ export class AsteroidFortress extends Boss {
 
   constructor(scene: THREE.Scene, x: number, y: number) {
     super(scene, x, y, 2, FORTRESS_W, FORTRESS_H);
-    // Phase pacing: each phase runs at least one full attack cycle (volley 3.6 s; + spiral 7 s; storm + spiral + volley 13 s).
+    // Phase pacing: each phase runs at least one full attack cycle (volley ~3 s; storm + volley + spiral ~12 s; storm + spiral + volley ~12 s).
     this.phaseThresholds = [0.6, 0.3];
     this.minPhaseTimes = [10, 12, 14];
     this.radius = 60; // only used by generic code paths; hullHit below is an ellipse
@@ -183,7 +184,7 @@ export class AsteroidFortress extends Boss {
       case 'rest': {
         if (this.stateT > 0) return;
         const cycle: State[] = phase === 1 ? ['volleyOpen']
-          : phase === 2 ? ['volleyOpen', 'spiral']
+          : phase === 2 ? ['stormWarn', 'volleyOpen', 'spiral']
           : ['stormWarn', 'spiral', 'volleyOpen'];
         const next = cycle[this.attackIdx++ % cycle.length];
         if (next === 'volleyOpen') {
@@ -193,7 +194,7 @@ export class AsteroidFortress extends Boss {
           this.setState('spiral', phase === 3 ? 2.6 : 2.4);
           this.spiralAngle = Math.random() * Math.PI * 2;
         } else {
-          this.setState('stormWarn', 1.4);
+          this.setState('stormWarn', phase === 3 ? 1.0 : 1.2);
           game?.level?.onAsteroidWarningUpdate?.(true, 'storm');
         }
         return;
@@ -207,7 +208,7 @@ export class AsteroidFortress extends Boss {
         }
         if (this.stateT <= 0) {
           this.fireVolley(phase, playerPos, particles, game);
-          this.setState('volleyHold', phase === 1 ? 1.1 : 0.5);
+          this.setState('volleyHold', phase === 1 ? 1.0 : 0.5);
         }
         return;
       }
@@ -217,15 +218,15 @@ export class AsteroidFortress extends Boss {
         return;
 
       case 'volleyClose':
-        if (this.stateT <= 0) this.setState('rest', phase === 1 ? 1.4 : 1.0);
+        if (this.stateT <= 0) this.setState('rest', phase === 1 ? 1.05 : 0.8);
         return;
 
       case 'spiral': {
         this.tick -= dt;
         if (this.tick <= 0 && bullets) {
           this.tick = phase === 3 ? 0.15 : 0.13;
-          const arms = phase === 3 ? 3 : 2;
-          const speed = phase === 3 ? 170 : 155;
+          const arms = phase === 3 ? 4 : 3;
+          const speed = phase === 3 ? 180 : 165;
           for (let k = 0; k < arms; k++) {
             const a = this.spiralAngle + (k / arms) * Math.PI * 2;
             bullets.spawn(cx, cy, Math.cos(a) * speed, Math.sin(a) * speed, false);
@@ -233,7 +234,7 @@ export class AsteroidFortress extends Boss {
           this.spiralAngle += 0.3;
           if (Math.floor(time * 8) % 2 === 0) SoundManager.playEnemyFire(0.6);
         }
-        if (this.stateT <= 0) this.setState('rest', 1.1);
+        if (this.stateT <= 0) this.setState('rest', 0.9);
         return;
       }
 
@@ -241,7 +242,8 @@ export class AsteroidFortress extends Boss {
         if (game?.addScreenShake && Math.random() < 0.3) game.addScreenShake(2, 0.1);
         if (this.stateT <= 0) {
           game?.level?.onAsteroidWarningUpdate?.(false, 'storm');
-          this.setState('storm', 3.6);
+          this.setState('storm', phase === 3 ? 4.2 : 3.4);
+          this.stormLeft = 0;
         }
         return;
       }
@@ -249,14 +251,20 @@ export class AsteroidFortress extends Boss {
       case 'storm': {
         this.tick -= dt;
         if (this.tick <= 0 && game?.level) {
-          this.tick = 0.24 + Math.random() * 0.08;
+          this.tick = (phase === 3 ? 0.16 : 0.2) + Math.random() * 0.06;
           const camX = game.camera?.position?.x ?? this.mesh.position.x - 232;
           const type = Math.random() < 0.6 ? 'asteroid_chunk' : 'asteroid_small';
-          const rock = new Enemy(this.scene, type, camX - 220 + Math.random() * 620, 330, 'straight');
-          rock.launch(-(70 + Math.random() * 60), -(170 + Math.random() * 60));
+          const vx = -(80 + Math.random() * 60), vy = -(200 + Math.random() * 70);
+          // Every third rock is led onto the player's spot; the rest rain at random.
+          let x = camX - 220 + Math.random() * 620;
+          if (++this.stormLeft % 3 === 0 && playerPos) {
+            x = playerPos.x - vx * ((330 - playerPos.y) / -vy) + (Math.random() - 0.5) * 50;
+          }
+          const rock = new Enemy(this.scene, type, x, 330, 'straight');
+          rock.launch(vx, vy);
           game.level.enemies.push(rock);
         }
-        if (this.stateT <= 0) this.setState('rest', 1.2);
+        if (this.stateT <= 0) this.setState('rest', 1.0);
         return;
       }
     }
@@ -266,11 +274,11 @@ export class AsteroidFortress extends Boss {
     if (!game?.level) return;
     const cx = this.mesh.position.x + CORE_X - 14, cy = this.mesh.position.y + CORE_Y;
     const aim = playerPos ? Math.atan2(playerPos.y - cy, playerPos.x - cx) : Math.PI;
-    const spread = phase === 1 ? [-0.24, 0, 0.24] : [-0.44, -0.22, 0, 0.22, 0.44];
+    const spread = phase === 1 ? [-0.32, -0.16, 0, 0.16, 0.32] : [-0.48, -0.24, 0, 0.24, 0.48];
     spread.forEach((off, k) => {
       const big = phase >= 2 && k === (spread.length >> 1);
       const rock = new Enemy(this.scene, big ? 'asteroid_small' : 'asteroid_chunk', cx, cy, 'straight');
-      const v = big ? 135 : 165;
+      const v = big ? 150 : 185;
       rock.launch(Math.cos(aim + off) * v, Math.sin(aim + off) * v);
       game.level.enemies.push(rock);
     });
@@ -291,12 +299,16 @@ export class AsteroidFortress extends Boss {
     SoundManager.playExplosion('large', 0.9);
     game?.addScreenShake?.(14, 0.4);
     game?.triggerHitStop?.(0.08);
-    // Interrupt whatever was running so the reveal gets a beat to land.
+    // Interrupt whatever was running so the reveal gets a beat to land; the
+    // new phase opens with its meteor storm.
     this.setState('rest', 1.4);
+    this.attackIdx = 0;
   }
 
   private crackHull(particles?: ParticleManager, game?: any) {
     this.cracked = true;
+    // A phase-2 storm warning may be up; the interrupt below would leave it on.
+    if (this.state === 'stormWarn') game?.level?.onAsteroidWarningUpdate?.(false, 'storm');
     (this.mesh.material as THREE.MeshBasicMaterial).map = AssetManager.getTexture('boss2_damaged');
     const p = this.mesh.position;
     for (let k = 0; k < 4; k++) {
@@ -306,6 +318,7 @@ export class AsteroidFortress extends Boss {
     game?.addScreenShake?.(16, 0.45);
     game?.triggerHitStop?.(0.08);
     this.setState('rest', 1.4);
+    this.attackIdx = 0;
   }
 
   /** On death: stop any warning and shatter the rocks it threw. */
